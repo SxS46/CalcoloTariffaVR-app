@@ -3300,7 +3300,7 @@
       }
 
       const isPost = options.post || action === "miniapp_upload_vr_attachment" || (extraParams && extraParams.fileBase64);
-      const isReadAction = !isPost && (action === "miniapp_init" || action === "miniapp_get_history" || action === "miniapp_get_vr_events" || action === "miniapp_get_vr_event_detail" || action.startsWith("get_"));
+      const isReadAction = !isPost && (action === "miniapp_init" || action === "miniapp_get_month" || action === "miniapp_get_history" || action === "miniapp_get_vr_events" || action === "miniapp_get_vr_event_detail" || action.startsWith("get_"));
 
       if (!isReadAction && _inflightWriteRequests.has(action)) {
         return await _inflightWriteRequests.get(action);
@@ -3345,9 +3345,13 @@
             ...extraParams
           });
           const url = `${API_ENDPOINT}?${params.toString()}`;
-          const res = await fetch(url);
-          return await res.json();
-        } finally {
+            const res = await fetch(url);
+            const json = await res.json();
+            if (json && json.success) {
+              clearUserMonthLocalCache(tgUser.id);
+            }
+            return json;
+          } finally {
           lockedModalBtns.forEach(b => { b.disabled = false; });
           if (!isReadAction) {
             _inflightWriteRequests.delete(action);
@@ -3378,9 +3382,13 @@
 
       const p = (async () => {
         try {
-          const res = await fetch(url);
-          return await res.json();
-        } finally {
+            const res = await fetch(url);
+            const json = await res.json();
+            if (json && json.success) {
+              clearUserMonthLocalCache(tgUser.id);
+            }
+            return json;
+          } finally {
           _inflightApiRequests.delete(url);
         }
       })();
@@ -3643,9 +3651,12 @@
       } finally {
         clearTimeout(timeoutId);
         hideLoader();
-        // Avvia il prefetch della scheda lavoro odierna se non già partito in parallelo
-        if (appState.user && appState.user.status === "ACTIVE" && (!hasRenderedCache || forceRefresh)) {
-          prefetchTodayEventDetail();
+        // Avvia il prefetch della scheda lavoro odierna e del mese precedente
+        if (appState.user && appState.user.status === "ACTIVE") {
+          if (!hasRenderedCache || forceRefresh) {
+            prefetchTodayEventDetail();
+          }
+          prefetchPreviousMonthData();
         }
       }
     }
@@ -3668,7 +3679,61 @@
       });
     }
 
-    // Navigazione Mese (non bloccante, con blocco oltre il mese corrente)
+    let _monthNavSeq = 0;
+    const MONTH_NAMES_IT = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"];
+
+    function getMonthCacheKey(userId, year, month) {
+      return `vr_month_cache_${userId}_${year}_${month}`;
+    }
+
+    function clearUserMonthLocalCache(userId) {
+      try {
+        const prefix = `vr_month_cache_${userId}_`;
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith(prefix)) localStorage.removeItem(k);
+        }
+      } catch (e) {}
+    }
+
+    async function prefetchPreviousMonthData() {
+      try {
+        const tgUser = getTelegramUser();
+        if (!tgUser || !tgUser.id) return;
+        const now = new Date();
+        // Salva il mese corrente in cache locale se già presente in appState
+        if (appState.stats && appState.entries) {
+          const curKey = getMonthCacheKey(tgUser.id, now.getFullYear(), now.getMonth());
+          const curCached = readAppLocalCache(curKey);
+          if (!curCached || (Date.now() - (curCached.timestamp || 0) > 60000)) {
+            writeAppLocalCache(curKey, {
+              monthName: appState.monthName || MONTH_NAMES_IT[now.getMonth()] + " " + now.getFullYear(),
+              stats: appState.stats,
+              entries: appState.entries
+            });
+          }
+        }
+        const prevDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        const prevKey = getMonthCacheKey(tgUser.id, prevDate.getFullYear(), prevDate.getMonth());
+        const cachedPrev = readAppLocalCache(prevKey);
+        if (cachedPrev && cachedPrev.timestamp && (Date.now() - cachedPrev.timestamp < 5 * 60 * 1000)) {
+          return;
+        }
+        const res = await callApi("miniapp_get_month", {
+          year: prevDate.getFullYear(),
+          month: prevDate.getMonth()
+        });
+        if (res && res.success) {
+          writeAppLocalCache(prevKey, {
+            monthName: res.monthName || (MONTH_NAMES_IT[prevDate.getMonth()] + " " + prevDate.getFullYear()),
+            stats: res.stats,
+            entries: res.entries || []
+          });
+        }
+      } catch (e) {}
+    }
+
+    // Navigazione Mese (0 ms da cache locale + aggiornamento in background + protezione race condition)
     async function changeMonth(delta) {
       if (delta > 0 && isAtCurrentOrFutureMonth(appState.selectedDate)) {
         updateMonthNextButtonState();
@@ -3683,16 +3748,51 @@
         }
       }
       updateMonthNextButtonState();
+
+      const seq = ++_monthNavSeq;
+      const targetYear = appState.selectedDate.getFullYear();
+      const targetMonth = appState.selectedDate.getMonth();
+      const tgUser = getTelegramUser();
+      const mCacheKey = (tgUser && tgUser.id) ? getMonthCacheKey(tgUser.id, targetYear, targetMonth) : null;
+      const cachedMonth = mCacheKey ? readAppLocalCache(mCacheKey) : null;
+
+      if (cachedMonth && cachedMonth.data) {
+        appState.stats = cachedMonth.data.stats;
+        appState.entries = cachedMonth.data.entries || [];
+        appState.monthName = cachedMonth.data.monthName || (MONTH_NAMES_IT[targetMonth] + " " + targetYear);
+        renderStats();
+        renderEntries();
+        // Se la cache ha meno di 2 minuti, nessuna chiamata di rete necessaria
+        if (cachedMonth.timestamp && (Date.now() - cachedMonth.timestamp < 2 * 60 * 1000)) {
+          setRefreshButtonState("idle");
+          return;
+        }
+      } else {
+        appState.monthName = MONTH_NAMES_IT[targetMonth] + " " + targetYear;
+        const mLabel = document.getElementById("stats-month-name");
+        const dmLabel = document.getElementById("dash-month-name");
+        if (mLabel) mLabel.textContent = appState.monthName;
+        if (dmLabel) dmLabel.textContent = appState.monthName;
+      }
+
       setRefreshButtonState("spinning");
       try {
         const res = await callApi("miniapp_get_month", {
-          year: appState.selectedDate.getFullYear(),
-          month: appState.selectedDate.getMonth()
+          year: targetYear,
+          month: targetMonth
         });
+        if (seq !== _monthNavSeq) return;
         if (res.success) {
           appState.stats = res.stats;
           appState.entries = res.entries || [];
-          appState.monthName = res.monthName || "";
+          appState.monthName = res.monthName || (MONTH_NAMES_IT[targetMonth] + " " + targetYear);
+          if (mCacheKey) {
+            writeAppLocalCache(mCacheKey, {
+              monthName: appState.monthName,
+              stats: appState.stats,
+              entries: appState.entries
+            });
+          }
           renderStats();
           renderEntries();
           setRefreshButtonState("success");
@@ -3700,8 +3800,9 @@
           setRefreshButtonState("idle");
         }
       } catch (e) {
+        if (seq !== _monthNavSeq) return;
         setRefreshButtonState("idle");
-        alert("Errore cambio mese: " + e.message);
+        if (!cachedMonth) alert("Errore cambio mese: " + e.message);
       }
     }
 
@@ -9301,7 +9402,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=67").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=68").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
