@@ -3680,10 +3680,29 @@
     }
 
     let _monthNavSeq = 0;
+    const _memoryMonthCache = new Map();
     const MONTH_NAMES_IT = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"];
 
     function getMonthCacheKey(userId, year, month) {
       return `vr_month_cache_${userId}_${year}_${month}`;
+    }
+
+    function readMonthCache(key) {
+      if (_memoryMonthCache.has(key)) {
+        return _memoryMonthCache.get(key);
+      }
+      const fromStorage = readAppLocalCache(key);
+      if (fromStorage && fromStorage.data) {
+        _memoryMonthCache.set(key, fromStorage);
+        return fromStorage;
+      }
+      return null;
+    }
+
+    function writeMonthCache(key, data) {
+      const wrapped = { timestamp: Date.now(), data: data };
+      _memoryMonthCache.set(key, wrapped);
+      writeAppLocalCache(key, data);
     }
 
     function syncDashboardLocalCache() {
@@ -3704,6 +3723,9 @@
     function clearUserMonthLocalCache(userId) {
       try {
         const prefix = `vr_month_cache_${userId}_`;
+        for (const k of Array.from(_memoryMonthCache.keys())) {
+          if (k.startsWith(prefix)) _memoryMonthCache.delete(k);
+        }
         for (let i = localStorage.length - 1; i >= 0; i--) {
           const k = localStorage.key(i);
           if (k && k.startsWith(prefix)) localStorage.removeItem(k);
@@ -3716,12 +3738,12 @@
         const tgUser = getTelegramUser();
         if (!tgUser || !tgUser.id) return;
         const now = new Date();
-        // Salva il mese corrente in cache locale se già presente in appState
+        // Salva il mese corrente in cache se già presente in appState
         if (appState.stats && appState.entries) {
           const curKey = getMonthCacheKey(tgUser.id, now.getFullYear(), now.getMonth());
-          const curCached = readAppLocalCache(curKey);
+          const curCached = readMonthCache(curKey);
           if (!curCached || (Date.now() - (curCached.timestamp || 0) > 60000)) {
-            writeAppLocalCache(curKey, {
+            writeMonthCache(curKey, {
               monthName: appState.monthName || MONTH_NAMES_IT[now.getMonth()] + " " + now.getFullYear(),
               stats: appState.stats,
               entries: appState.entries
@@ -3730,7 +3752,7 @@
         }
         const prevDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
         const prevKey = getMonthCacheKey(tgUser.id, prevDate.getFullYear(), prevDate.getMonth());
-        const cachedPrev = readAppLocalCache(prevKey);
+        const cachedPrev = readMonthCache(prevKey);
         if (cachedPrev && cachedPrev.timestamp && (Date.now() - cachedPrev.timestamp < 5 * 60 * 1000)) {
           return;
         }
@@ -3739,7 +3761,7 @@
           month: prevDate.getMonth()
         });
         if (res && res.success) {
-          writeAppLocalCache(prevKey, {
+          writeMonthCache(prevKey, {
             monthName: res.monthName || (MONTH_NAMES_IT[prevDate.getMonth()] + " " + prevDate.getFullYear()),
             stats: res.stats,
             entries: res.entries || []
@@ -3763,13 +3785,14 @@
       });
     }
 
-    // Navigazione Mese (0 ms da cache locale + aggiornamento in background + protezione race condition)
+    // Navigazione Mese (0 ms da cache RAM + localStorage, con protezione overflow giorno 30/31)
     async function changeMonth(delta) {
       if (delta > 0 && isAtCurrentOrFutureMonth(appState.selectedDate)) {
         updateMonthNextButtonState();
         return;
       }
-      appState.selectedDate.setMonth(appState.selectedDate.getMonth() + delta);
+      const curD = appState.selectedDate || new Date();
+      appState.selectedDate = new Date(curD.getFullYear(), curD.getMonth() + delta, 1);
       if (isAtCurrentOrFutureMonth(appState.selectedDate)) {
         const now = new Date();
         if (appState.selectedDate.getFullYear() > now.getFullYear() ||
@@ -3784,7 +3807,7 @@
       const targetMonth = appState.selectedDate.getMonth();
       const tgUser = getTelegramUser();
       const mCacheKey = (tgUser && tgUser.id) ? getMonthCacheKey(tgUser.id, targetYear, targetMonth) : null;
-      const cachedMonth = mCacheKey ? readAppLocalCache(mCacheKey) : null;
+      const cachedMonth = mCacheKey ? readMonthCache(mCacheKey) : null;
 
       if (cachedMonth && cachedMonth.data) {
         setMonthLoadingState(false);
@@ -3793,8 +3816,9 @@
         appState.monthName = cachedMonth.data.monthName || (MONTH_NAMES_IT[targetMonth] + " " + targetYear);
         renderStats();
         renderEntries();
-        // Se la cache ha meno di 2 minuti, nessuna chiamata di rete necessaria
-        if (cachedMonth.timestamp && (Date.now() - cachedMonth.timestamp < 2 * 60 * 1000)) {
+        // Mesi passati restano validi 10 min in cache, mese corrente 2 min
+        const ttlMs = isAtCurrentOrFutureMonth(appState.selectedDate) ? (2 * 60 * 1000) : (10 * 60 * 1000);
+        if (cachedMonth.timestamp && (Date.now() - cachedMonth.timestamp < ttlMs)) {
           setRefreshButtonState("idle");
           return;
         }
@@ -3820,7 +3844,7 @@
           appState.entries = res.entries || [];
           appState.monthName = res.monthName || (MONTH_NAMES_IT[targetMonth] + " " + targetYear);
           if (mCacheKey) {
-            writeAppLocalCache(mCacheKey, {
+            writeMonthCache(mCacheKey, {
               monthName: appState.monthName,
               stats: appState.stats,
               entries: appState.entries
@@ -9440,7 +9464,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=70").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=71").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
