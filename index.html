@@ -3748,6 +3748,21 @@
       } catch (e) {}
     }
 
+    function setMonthLoadingState(isLoading) {
+      const targets = [
+        document.querySelector("#screen-summary .stats-grid"),
+        document.getElementById("entries-list"),
+        document.querySelector("#dash-month-view .stats-grid"),
+        document.getElementById("dash-month-entries-preview")
+      ];
+      targets.forEach(el => {
+        if (!el) return;
+        el.style.transition = "opacity 0.15s ease";
+        el.style.opacity = isLoading ? "0.3" : "1";
+        el.style.pointerEvents = isLoading ? "none" : "auto";
+      });
+    }
+
     // Navigazione Mese (0 ms da cache locale + aggiornamento in background + protezione race condition)
     async function changeMonth(delta) {
       if (delta > 0 && isAtCurrentOrFutureMonth(appState.selectedDate)) {
@@ -3772,6 +3787,7 @@
       const cachedMonth = mCacheKey ? readAppLocalCache(mCacheKey) : null;
 
       if (cachedMonth && cachedMonth.data) {
+        setMonthLoadingState(false);
         appState.stats = cachedMonth.data.stats;
         appState.entries = cachedMonth.data.entries || [];
         appState.monthName = cachedMonth.data.monthName || (MONTH_NAMES_IT[targetMonth] + " " + targetYear);
@@ -3788,6 +3804,7 @@
         const dmLabel = document.getElementById("dash-month-name");
         if (mLabel) mLabel.textContent = appState.monthName;
         if (dmLabel) dmLabel.textContent = appState.monthName;
+        setMonthLoadingState(true);
       }
 
       setRefreshButtonState("spinning");
@@ -3797,6 +3814,7 @@
           month: targetMonth
         });
         if (seq !== _monthNavSeq) return;
+        setMonthLoadingState(false);
         if (res.success) {
           appState.stats = res.stats;
           appState.entries = res.entries || [];
@@ -3816,6 +3834,7 @@
         }
       } catch (e) {
         if (seq !== _monthNavSeq) return;
+        setMonthLoadingState(false);
         setRefreshButtonState("idle");
         if (!cachedMonth) alert("Errore cambio mese: " + e.message);
       }
@@ -9421,7 +9440,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=69").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=70").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
