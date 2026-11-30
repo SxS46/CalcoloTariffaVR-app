@@ -2198,7 +2198,7 @@
             <span>✨</span> <span id="ev-detail-weekend-title">Tariffa Trasferta Weekend Rilevata</span>
           </div>
           <div id="ev-detail-weekend-desc" style="font-size:12px;color:var(--text);margin-top:4px;line-height:1.45;">
-            Questo lavoro si svolge a <b>Casa</b> durante il weekend: ti verrà applicata automaticamente la <b>tariffa Trasferta (250 € invece di 220 €)</b>.
+            Questo lavoro si svolge a <b>Casa</b> durante il weekend: ti verrà applicata automaticamente la <b>tariffa Trasferta</b>.
           </div>
         </div>
 
@@ -2773,11 +2773,7 @@
         </div>
         <div class="form-group">
           <label class="form-label">Anno</label>
-          <select id="pdf-opt-year" class="form-select">
-            <option value="2025">2025</option>
-            <option value="2026" selected>2026</option>
-            <option value="2027">2027</option>
-          </select>
+          <select id="pdf-opt-year" class="form-select"></select>
         </div>
       </div>
 
@@ -4122,8 +4118,8 @@
       }
       const hInfo = getWeekendHolidayBonusInfo(dateInput);
       const r = appState.rates || {};
-      const cBase = Number(r.casaBase || 220);
-      const tBase = Number(r.trasfertaBase || r.trasfBase || 250);
+      const cBase = Number(r.casaBase || 0);
+      const tBase = Number(r.trasfertaBase || r.trasfBase || 0);
       const diff = Math.max(0, tBase - cBase);
       return {
         isApplicable: Boolean(hInfo),
@@ -4231,7 +4227,6 @@
         if (preShiftPill) preShiftPill.style.display = "none";
 
         if (isCasa && isWeBonus && weekendBadgeEl) {
-          const tBase = appState.rates?.trasfertaBase || appState.rates?.trasfBase || 250;
           weekendBadgeEl.style.display = "flex";
           if (weekendBadgeTextEl) {
             weekendBadgeTextEl.innerHTML = `<b>${hName || "Weekend"}:</b> tariffa Trasferta`;
@@ -5503,17 +5498,17 @@
     }
 
     function renderWizSummary() {
-      const cBase = document.getElementById("wiz-casa-base").value || "220";
-      const cHours = document.getElementById("wiz-casa-full-hours").value || "9";
-      const cStraord = document.getElementById("wiz-casa-straord").value || "30";
-      const cShortHours = document.getElementById("wiz-casa-short-hours").value || "4";
-      const cShortPay = document.getElementById("wiz-casa-short-pay").value || "140";
+      const cBase = document.getElementById("wiz-casa-base").value || "—";
+      const cHours = document.getElementById("wiz-casa-full-hours").value || "—";
+      const cStraord = document.getElementById("wiz-casa-straord").value || "—";
+      const cShortHours = document.getElementById("wiz-casa-short-hours").value || "—";
+      const cShortPay = document.getElementById("wiz-casa-short-pay").value || "—";
 
-      const tBase = document.getElementById("wiz-trasf-base").value || "250";
-      const tHours = document.getElementById("wiz-trasf-full-hours").value || "9";
-      const tStraord = document.getElementById("wiz-trasf-straord").value || "30";
-      const tShortHours = document.getElementById("wiz-trasf-short-hours").value || "4";
-      const tShortPay = document.getElementById("wiz-trasf-short-pay").value || "150";
+      const tBase = document.getElementById("wiz-trasf-base").value || "—";
+      const tHours = document.getElementById("wiz-trasf-full-hours").value || "—";
+      const tStraord = document.getElementById("wiz-trasf-straord").value || "—";
+      const tShortHours = document.getElementById("wiz-trasf-short-hours").value || "—";
+      const tShortPay = document.getElementById("wiz-trasf-short-pay").value || "—";
 
       const weRule = wizData.weekendRule || "ALL";
       let weDesc = "Sabato, Domenica e Festivi a tariffa Trasferta";
@@ -7032,13 +7027,26 @@ function openModal(id) {
 
     // GESTIONE SOTTOMENU CONSUNTIVO PDF (SCELTA MESE)
     function openPdfOptionsModal() {
-      const curMonth = appState.selectedDate ? appState.selectedDate.getMonth() : new Date().getMonth();
-      const curYear = appState.selectedDate ? appState.selectedDate.getFullYear() : new Date().getFullYear();
+      const now = new Date();
+      const thisYear = now.getFullYear();
+      const curMonth = appState.selectedDate ? appState.selectedDate.getMonth() : now.getMonth();
+      const curYear = appState.selectedDate ? appState.selectedDate.getFullYear() : thisYear;
 
       const selMonth = document.getElementById("pdf-opt-month");
       const selYear = document.getElementById("pdf-opt-year");
+      if (selYear) {
+        const minYear = Math.min(2025, curYear, thisYear);
+        const maxYear = Math.max(thisYear + 1, curYear);
+        selYear.innerHTML = "";
+        for (let y = minYear; y <= maxYear; y++) {
+          const opt = document.createElement("option");
+          opt.value = String(y);
+          opt.textContent = String(y);
+          selYear.appendChild(opt);
+        }
+        selYear.value = String(curYear);
+      }
       if (selMonth) selMonth.value = String(curMonth);
-      if (selYear) selYear.value = String(curYear);
 
       openModal("modal-pdf-options");
     }
@@ -9464,7 +9472,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=71").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=72").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
