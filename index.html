@@ -1142,7 +1142,7 @@
       justify-content: center;
       z-index: 10050;
       gap: 16px;
-      transition: opacity 0.35s ease, visibility 0.35s ease;
+      transition: opacity 0.15s ease, visibility 0.15s ease;
     }
     .loader-brand {
       display: flex;
@@ -3371,7 +3371,7 @@
           el.style.display = "none";
         }
         _loaderHideTimer = null;
-      }, 350);
+      }, 150);
     }
 
     // Dialog di conferma unificato (Telegram Native showConfirm con fallback su window.confirm)
@@ -3440,6 +3440,10 @@
         hasRenderedCache = true;
         // Mostra icona di aggiornamento in background ben visibile
         showBackgroundSyncIndicator(true, "Aggiornamento in corso...", "🔄");
+        // Avvia subito in parallelo il prefetch degli eventi Videorent (senza aspettare miniapp_init)
+        if (appState.user && appState.user.status === "ACTIVE" && !forceRefresh) {
+          prefetchTodayEventDetail();
+        }
       } else if (isInitialBoot) {
         showLoader("Caricamento dati...");
       }
@@ -3457,7 +3461,7 @@
       }, 7000);
 
       try {
-        const data = await callApi("miniapp_init");
+        const data = await callApi("miniapp_init", forceRefresh ? { force: "1" } : {});
         clearTimeout(timeoutId);
 
         if (!data || !data.success) {
@@ -3534,11 +3538,6 @@
           if (isInitialBoot) {
             showScreen(appState.currentScreen || "dashboard");
           }
-
-          const elapsed = Date.now() - appStartTime;
-          if (elapsed < 850 && isInitialBoot) {
-            await new Promise(r => setTimeout(r, 850 - elapsed));
-          }
         } else if (hasDataChanged) {
           renderHeader();
           renderActiveShift();
@@ -3578,17 +3577,17 @@
       } finally {
         clearTimeout(timeoutId);
         hideLoader();
-        // Prefetch silenzioso in background della scheda lavoro odierna (a schermo già pronto)
-        if (appState.user && appState.user.status === "ACTIVE") {
-          setTimeout(prefetchTodayEventDetail, 400);
+        // Avvia il prefetch della scheda lavoro odierna se non già partito in parallelo
+        if (appState.user && appState.user.status === "ACTIVE" && (!hasRenderedCache || forceRefresh)) {
+          prefetchTodayEventDetail();
         }
       }
     }
 
-    // Navigazione Mese
+    // Navigazione Mese (non bloccante)
     async function changeMonth(delta) {
       appState.selectedDate.setMonth(appState.selectedDate.getMonth() + delta);
-      showLoader("Caricamento mese...");
+      setRefreshButtonState("spinning");
       try {
         const res = await callApi("miniapp_get_month", {
           year: appState.selectedDate.getFullYear(),
@@ -3600,11 +3599,13 @@
           appState.monthName = res.monthName || "";
           renderStats();
           renderEntries();
+          setRefreshButtonState("success");
+        } else {
+          setRefreshButtonState("idle");
         }
       } catch (e) {
+        setRefreshButtonState("idle");
         alert("Errore cambio mese: " + e.message);
-      } finally {
-        hideLoader();
       }
     }
 
@@ -5588,7 +5589,6 @@ function openModal(id) {
       if (!start) return alert("Inserisci un orario di inizio");
 
       closeModal("modal-start-shift");
-      showLoader("Apertura turno in corso...");
 
       // Rilevamento automatico commessa odierna da elenco eventi Videorent
       let todayJobId = "";
@@ -5607,29 +5607,77 @@ function openModal(id) {
         }
       } catch(eEv) {}
 
+      // Optimistic UI: aggiorna subito la schermata e salva in background
+      const prevShiftBackup = appState.activeShift ? JSON.parse(JSON.stringify(appState.activeShift)) : null;
+      const optimisticShift = {
+        type: type,
+        start: start,
+        dateObj: new Date().toISOString(),
+        jobId: todayJobId
+      };
+      appState.activeShift = optimisticShift;
+      renderActiveShift();
+      renderDashboardWeek();
+      renderDashboardMonthPreview();
+      updateTodayEventQuickButton();
+      showToast("🟢 Turno aperto!");
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+      setRefreshButtonState("spinning");
+
+      const tgUser = getTelegramUser();
+      const dashCacheKey = (tgUser && tgUser.id) ? ("vr_dashboard_cache_" + tgUser.id) : null;
+      if (dashCacheKey) {
+        const cached = readAppLocalCache(dashCacheKey);
+        if (cached && cached.data) {
+          cached.data.activeShift = optimisticShift;
+          writeAppLocalCache(dashCacheKey, cached.data);
+        }
+      }
+
       try {
         const res = await callApi("miniapp_start_shift", { type: type, start: start, jobId: todayJobId });
         if (res.success) {
           appState.activeShift = res.activeShift;
           renderActiveShift();
-          const tgUser = getTelegramUser();
-          if (tgUser && tgUser.id) {
-            const dashCacheKey = "vr_dashboard_cache_" + tgUser.id;
+          if (dashCacheKey) {
             const cached = readAppLocalCache(dashCacheKey);
             if (cached && cached.data) {
               cached.data.activeShift = res.activeShift;
               writeAppLocalCache(dashCacheKey, cached.data);
             }
           }
-          showToast("🟢 Turno aperto con successo!");
-          if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+          setRefreshButtonState("success");
         } else {
+          appState.activeShift = prevShiftBackup;
+          renderActiveShift();
+          renderDashboardWeek();
+          renderDashboardMonthPreview();
+          updateTodayEventQuickButton();
+          if (dashCacheKey) {
+            const cached = readAppLocalCache(dashCacheKey);
+            if (cached && cached.data) {
+              cached.data.activeShift = prevShiftBackup;
+              writeAppLocalCache(dashCacheKey, cached.data);
+            }
+          }
+          setRefreshButtonState("idle");
           alert("Errore: " + res.error);
         }
       } catch (e) {
+        appState.activeShift = prevShiftBackup;
+        renderActiveShift();
+        renderDashboardWeek();
+        renderDashboardMonthPreview();
+        updateTodayEventQuickButton();
+        if (dashCacheKey) {
+          const cached = readAppLocalCache(dashCacheKey);
+          if (cached && cached.data) {
+            cached.data.activeShift = prevShiftBackup;
+            writeAppLocalCache(dashCacheKey, cached.data);
+          }
+        }
+        setRefreshButtonState("idle");
         alert("Errore: " + e.message);
-      } finally {
-        hideLoader();
       }
     }
 
@@ -5693,13 +5741,22 @@ function openModal(id) {
       }
 
       closeModal("modal-end-shift");
-      showLoader("Salvataggio e calcolo tariffa...");
+      setRefreshButtonState("spinning");
+      showToast("⏳ Chiusura turno in corso...");
+
+      // Optimistic UI: chiude subito lo stato attivo nella Home mentre salva su foglio
+      const shiftBackup = appState.activeShift ? JSON.parse(JSON.stringify(appState.activeShift)) : null;
+      appState.activeShift = null;
+      renderActiveShift();
+      renderDashboardWeek();
+      renderDashboardMonthPreview();
+      updateTodayEventQuickButton();
 
       // Rilevamento commessa odierna se non presente nello stato
-      let endJobId = appState.activeShift?.jobId || "";
+      let endJobId = shiftBackup?.jobId || "";
       if (!endJobId) {
         try {
-          const sDateObj = appState.activeShift?.dateObj ? new Date(appState.activeShift.dateObj) : new Date();
+          const sDateObj = shiftBackup?.dateObj ? new Date(shiftBackup.dateObj) : new Date();
           const targetIso = Utilities_formatDateOnly(sDateObj);
           const allEvs = [...(vrEventsState.upcoming || []), ...(vrEventsState.past || [])];
           const matchEv = allEvs.find(ev => {
@@ -5715,9 +5772,7 @@ function openModal(id) {
       }
 
       try {
-        const shiftBackup = appState.activeShift ? JSON.parse(JSON.stringify(appState.activeShift)) : null;
         const res = await callApi("miniapp_end_shift", { end: end, extra: extra, jobId: endJobId });
-        hideLoader();
 
         if (res.success && res.shiftSummary) {
           appState.activeShift = null;
@@ -5726,6 +5781,7 @@ function openModal(id) {
           renderActiveShift();
           renderStats();
           renderEntries();
+          setRefreshButtonState("success");
 
           const tgUser = getTelegramUser();
           if (tgUser && tgUser.id) {
@@ -5807,10 +5863,21 @@ function openModal(id) {
 
           if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
         } else {
+          appState.activeShift = shiftBackup;
+          renderActiveShift();
+          renderDashboardWeek();
+          renderDashboardMonthPreview();
+          updateTodayEventQuickButton();
+          setRefreshButtonState("idle");
           alert("Impossibile salvare il turno: " + (res.error || res.message || "Riprova tra poco"));
         }
       } catch (e) {
-        hideLoader();
+        appState.activeShift = shiftBackup;
+        renderActiveShift();
+        renderDashboardWeek();
+        renderDashboardMonthPreview();
+        updateTodayEventQuickButton();
+        setRefreshButtonState("idle");
         alert("Errore: " + e.message);
       }
     }
@@ -5820,14 +5887,16 @@ function openModal(id) {
       if (!ok) return;
 
       isShiftActionInProgress = true;
-      showLoader("Annullamento turno...");
+      setRefreshButtonState("spinning");
 
       // Aggiornamento ottimistico immediato: resetta la view all'istante
+      const shiftBackup = appState.activeShift ? JSON.parse(JSON.stringify(appState.activeShift)) : null;
       appState.activeShift = null;
       renderActiveShift();
       renderDashboardWeek();
       renderDashboardMonthPreview();
       updateTodayEventQuickButton();
+      showToast("🗑️ Turno annullato.");
 
       const tgUser = getTelegramUser();
       if (tgUser && tgUser.id) {
@@ -5862,15 +5931,20 @@ function openModal(id) {
               writeAppLocalCache(dashCacheKey, cached.data);
             }
           }
-          showToast("🗑️ Turno annullato.");
+          setRefreshButtonState("success");
         } else {
+          appState.activeShift = shiftBackup;
+          renderActiveShift();
+          setRefreshButtonState("idle");
           fetchDashboardData(true);
         }
       } catch (e) {
+        appState.activeShift = shiftBackup;
+        renderActiveShift();
+        setRefreshButtonState("idle");
         alert("Errore: " + e.message);
         fetchDashboardData(true);
       } finally {
-        hideLoader();
         setTimeout(() => { isShiftActionInProgress = false; }, 1200);
       }
     }
@@ -8995,8 +9069,8 @@ function openModal(id) {
     let lastForegroundSyncTime = 0;
     function syncMiniAppInForeground(force = false) {
       const now = Date.now();
-      // Throttling di sicurezza a 8 secondi per evitare spam se l'utente cambia tab rapidamente
-      if (!force && (now - lastForegroundSyncTime < 8000)) return;
+      // Throttling a 45 secondi per evitare ricaricamenti continui al ritorno da link esterni
+      if (!force && (now - lastForegroundSyncTime < 45000)) return;
       lastForegroundSyncTime = now;
       fetchDashboardData(force);
     }
@@ -9038,7 +9112,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=62").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=63").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
