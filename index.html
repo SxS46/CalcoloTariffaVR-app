@@ -1466,12 +1466,12 @@
       <!-- VISTA MESE -->
       <div id="dash-month-view" class="card" style="margin-top:0;display:none;">
         <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);border-radius:10px;margin-bottom:10px;">
-          <button class="icon-btn" style="width:28px;height:28px;font-size:11px;" onclick="changeMonth(-1)" title="Mese precedente">◀️</button>
+          <button class="icon-btn" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;" onclick="changeMonth(-1)" title="Mese precedente"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
           <span id="dash-month-name" style="font-size:12.5px;font-weight:700;color:var(--text);">Mese Corrente</span>
-          <button class="icon-btn" style="width:28px;height:28px;font-size:11px;" onclick="changeMonth(1)" title="Mese successivo">▶️</button>
+          <button id="btn-dash-month-next" class="icon-btn" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;" onclick="changeMonth(1)" title="Mese successivo" disabled><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
         </div>
 
-        <!-- Mini Stats Grid Mese -->
+        <!-- Mini Stats Grid Mese 2x3 -->
         <div class="stats-grid" style="margin-bottom:10px;">
           <div class="stat-box" style="padding:10px 8px;">
             <div class="stat-label">Compenso</div>
@@ -1479,15 +1479,23 @@
           </div>
           <div class="stat-box" style="padding:10px 8px;">
             <div class="stat-label">Giornate</div>
-            <div id="dash-month-total-days" class="stat-value" style="font-size:15px;">0</div>
+            <div class="stat-value" style="font-size:15px;"><span id="dash-month-total-days">0</span><span id="dash-month-split-days" style="font-size:11px;font-weight:600;color:var(--text-muted);margin-left:4px;">(0 C / 0 T)</span></div>
           </div>
           <div class="stat-box" style="padding:10px 8px;">
-            <div class="stat-label">Casa / Trasf</div>
-            <div id="dash-month-split-days" class="stat-value" style="font-size:15px;">0 / 0</div>
+            <div class="stat-label">Straordinari</div>
+            <div class="stat-value" style="font-size:15px;"><span id="dash-month-overtime-pay">0 €</span><span id="dash-month-overtime-hours" style="font-size:11px;font-weight:600;color:var(--text-muted);margin-left:4px;">(0h)</span></div>
           </div>
           <div class="stat-box" style="padding:10px 8px;">
             <div class="stat-label">Extra</div>
             <div id="dash-month-extra-pay" class="stat-value" style="font-size:15px;">0 €</div>
+          </div>
+          <div class="stat-box" style="padding:10px 8px;">
+            <div class="stat-label">Media Oraria</div>
+            <div id="dash-month-avg-hourly" class="stat-value" style="font-size:15px;">0 €/h</div>
+          </div>
+          <div class="stat-box" style="padding:10px 8px;">
+            <div class="stat-label">Ore Totali</div>
+            <div id="dash-month-total-hours" class="stat-value" style="font-size:15px;">0h</div>
           </div>
         </div>
 
@@ -1558,13 +1566,11 @@
           </div>
           <div class="stat-box">
             <div class="stat-label">Giornate</div>
-            <div id="stat-total-days" class="stat-value">0</div>
-            <div id="stat-split-days" style="font-size:11px;font-weight:600;color:var(--text-muted);margin-top:2px;">🏠 0 · 🚗 0</div>
+            <div class="stat-value"><span id="stat-total-days">0</span><span id="stat-split-days" style="font-size:11.5px;font-weight:600;color:var(--text-muted);margin-left:5px;">(0 C / 0 T)</span></div>
           </div>
           <div class="stat-box">
             <div class="stat-label">Straordinari</div>
-            <div id="stat-overtime-pay" class="stat-value">0 €</div>
-            <div id="stat-overtime-hours" style="font-size:11px;font-weight:600;color:var(--text-muted);margin-top:2px;">0h</div>
+            <div class="stat-value"><span id="stat-overtime-pay">0 €</span><span id="stat-overtime-hours" style="font-size:11.5px;font-weight:600;color:var(--text-muted);margin-left:5px;">(0h)</span></div>
           </div>
           <div class="stat-box">
             <div class="stat-label">Extra</div>
@@ -3652,12 +3658,14 @@
     }
 
     function updateMonthNextButtonState() {
-      const btnNext = document.getElementById("btn-month-next");
-      if (!btnNext) return;
       const locked = isAtCurrentOrFutureMonth(appState.selectedDate);
-      btnNext.disabled = locked;
-      btnNext.style.opacity = locked ? "0.35" : "1";
-      btnNext.style.pointerEvents = locked ? "none" : "auto";
+      ["btn-month-next", "btn-dash-month-next"].forEach(id => {
+        const btnNext = document.getElementById(id);
+        if (!btnNext) return;
+        btnNext.disabled = locked;
+        btnNext.style.opacity = locked ? "0.35" : "1";
+        btnNext.style.pointerEvents = locked ? "none" : "auto";
+      });
     }
 
     // Navigazione Mese (non bloccante, con blocco oltre il mese corrente)
@@ -4221,8 +4229,10 @@
       
       const cDays = s.casaDays || 0;
       const tDays = (s.trasfertaDays !== undefined) ? s.trasfertaDays : (s.trasfDays || 0);
-      document.getElementById("stat-total-days").textContent = cDays + tDays;
-      document.getElementById("stat-split-days").textContent = `🏠 ${cDays} · 🚗 ${tDays}`;
+      const totalDays = cDays + tDays;
+      const splitText = `(${cDays} C / ${tDays} T)`;
+      document.getElementById("stat-total-days").textContent = totalDays;
+      document.getElementById("stat-split-days").textContent = splitText;
       document.getElementById("stat-extra-pay").textContent = (s.totalExtra || 0) + " €";
 
       // Straordinari (importo + ore oltre soglia giornaliera)
@@ -4250,43 +4260,52 @@
       }
       const otPayRounded = Math.round((Number(otPay) || 0) * 100) / 100;
       const otPayText = Number.isInteger(otPayRounded) ? `${otPayRounded} €` : `${otPayRounded.toFixed(2).replace(".", ",")} €`;
+      const otHoursText = `(${formatCompactHours(otHours)})`;
       const otPayEl = document.getElementById("stat-overtime-pay");
       const otHoursEl = document.getElementById("stat-overtime-hours");
       if (otPayEl) otPayEl.textContent = otPayText;
-      if (otHoursEl) otHoursEl.textContent = formatCompactHours(otHours);
+      if (otHoursEl) otHoursEl.textContent = otHoursText;
 
       // Ore totali e media oraria (K27)
       let totalHoursVal = Number(s.totalHours);
       if (isNaN(totalHoursVal) || (totalHoursVal === 0 && (appState.entries || []).length > 0)) {
         totalHoursVal = (appState.entries || []).reduce((acc, e) => acc + (Number(e.hours) || 0), 0);
       }
+      const totalHoursText = formatCompactHours(totalHoursVal);
       const totalHoursEl = document.getElementById("stat-total-hours");
-      if (totalHoursEl) totalHoursEl.textContent = formatCompactHours(totalHoursVal);
+      if (totalHoursEl) totalHoursEl.textContent = totalHoursText;
 
       let avgHourly = Number(s.avgHourlyRate);
       if (isNaN(avgHourly) || (avgHourly === 0 && totalHoursVal > 0 && totalEur > 0)) {
         avgHourly = Math.round((totalEur / totalHoursVal) * 100) / 100;
       }
+      const avgHourlyText = (avgHourly > 0)
+        ? `${avgHourly.toFixed(2).replace(".", ",")} €/h`
+        : "0 €/h";
       const avgHourlyEl = document.getElementById("stat-avg-hourly");
-      if (avgHourlyEl) {
-        avgHourlyEl.textContent = (avgHourly > 0)
-          ? `${avgHourly.toFixed(2).replace(".", ",")} €/h`
-          : "0 €/h";
-      }
+      if (avgHourlyEl) avgHourlyEl.textContent = avgHourlyText;
 
       updateMonthNextButtonState();
 
-      // Mini Stats Mese Dashboard
+      // Mini Stats Mese Dashboard (Attività e Turni - allineato 2x3)
       const dmName = document.getElementById("dash-month-name");
       if (dmName) dmName.textContent = appState.monthName || s.monthName || "Mese Corrente";
       const dmPay = document.getElementById("dash-month-total-pay");
       if (dmPay) dmPay.textContent = totalEur + " €";
       const dmDays = document.getElementById("dash-month-total-days");
-      if (dmDays) dmDays.textContent = cDays + tDays;
+      if (dmDays) dmDays.textContent = totalDays;
       const dmSplit = document.getElementById("dash-month-split-days");
-      if (dmSplit) dmSplit.textContent = `${cDays} / ${tDays}`;
+      if (dmSplit) dmSplit.textContent = splitText;
+      const dmOtPay = document.getElementById("dash-month-overtime-pay");
+      if (dmOtPay) dmOtPay.textContent = otPayText;
+      const dmOtHours = document.getElementById("dash-month-overtime-hours");
+      if (dmOtHours) dmOtHours.textContent = otHoursText;
       const dmExtra = document.getElementById("dash-month-extra-pay");
       if (dmExtra) dmExtra.textContent = (s.totalExtra || 0) + " €";
+      const dmAvgHourly = document.getElementById("dash-month-avg-hourly");
+      if (dmAvgHourly) dmAvgHourly.textContent = avgHourlyText;
+      const dmTotalHours = document.getElementById("dash-month-total-hours");
+      if (dmTotalHours) dmTotalHours.textContent = totalHoursText;
     }
 
     // Cronologia decrescente: le giornate più recenti compaiono in alto!
@@ -9282,7 +9301,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=66").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=67").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
