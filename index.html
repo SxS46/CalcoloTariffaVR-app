@@ -1440,14 +1440,14 @@
       <div id="dash-week-view" class="card" style="margin-top:0;">
         <!-- Week Navigation Header -->
         <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);border-radius:10px;margin-bottom:10px;">
-          <button class="icon-btn" style="width:28px;height:28px;font-size:11px;" onclick="changeDashboardWeek(-1)" title="Settimana precedente">◀️</button>
+          <button class="icon-btn" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;" onclick="changeDashboardWeek(-1)" title="Settimana precedente"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
           <div style="text-align:center;">
             <div id="dash-week-label" style="font-size:12.5px;font-weight:700;color:var(--text);">Settimana Corrente</div>
             <div id="dash-week-sub" style="font-size:11px;color:var(--text-muted);margin-top:1px;">Caricamento...</div>
           </div>
           <div style="display:flex;gap:4px;">
             <button class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:10.5px;" onclick="resetDashboardWeekToCurrent()">Oggi</button>
-            <button class="icon-btn" style="width:28px;height:28px;font-size:11px;" onclick="changeDashboardWeek(1)" title="Settimana successiva">▶️</button>
+            <button class="icon-btn" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;" onclick="changeDashboardWeek(1)" title="Settimana successiva"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
           </div>
         </div>
 
@@ -3684,6 +3684,21 @@
 
     function getMonthCacheKey(userId, year, month) {
       return `vr_month_cache_${userId}_${year}_${month}`;
+    }
+
+    function syncDashboardLocalCache() {
+      try {
+        const tgUser = getTelegramUser();
+        if (!tgUser || !tgUser.id) return;
+        const dashCacheKey = "vr_dashboard_cache_" + tgUser.id;
+        const cached = readAppLocalCache(dashCacheKey);
+        if (cached && cached.data) {
+          cached.data.activeShift = appState.activeShift;
+          cached.data.stats = appState.stats;
+          cached.data.entries = appState.entries;
+          writeAppLocalCache(dashCacheKey, cached.data);
+        }
+      } catch (e) {}
     }
 
     function clearUserMonthLocalCache(userId) {
@@ -6334,6 +6349,7 @@ function openModal(id) {
           appState.entries = res.entries || [];
           renderStats();
           renderEntries();
+          syncDashboardLocalCache();
           setRefreshButtonState("success");
           showToast("💾 Giornata aggiunta con successo!");
         } else {
@@ -6562,6 +6578,7 @@ function openModal(id) {
           if (res.entries) appState.entries = res.entries;
           renderStats();
           renderEntries();
+          syncDashboardLocalCache();
           setRefreshButtonState("success");
           showToast(res.message || (isConn ? "✂️ Evento separato con successo!" : "🔗 Evento unito a quello di ieri!"));
           if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
@@ -6624,6 +6641,7 @@ function openModal(id) {
           appState.entries = res.entries || [];
           renderStats();
           renderEntries();
+          syncDashboardLocalCache();
           setRefreshButtonState("success");
           showToast("💾 Modifiche salvate con successo!");
           if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
@@ -6657,6 +6675,7 @@ function openModal(id) {
           appState.entries = res.entries || [];
           renderStats();
           renderEntries();
+          syncDashboardLocalCache();
           setRefreshButtonState("success");
           showToast("🗑️ Giornata eliminata!");
         } else {
@@ -7754,7 +7773,7 @@ function openModal(id) {
         const needsFreshList = !eventsCache || !eventsCache.timestamp || (Date.now() - eventsCache.timestamp > 15 * 60 * 1000);
 
         if (needsFreshList) {
-          const res = await callApi("miniapp_get_vr_events");
+          const res = await callApi("miniapp_get_vr_events", forceRefresh ? { force: "1" } : {});
           if (res && res.success && (Array.isArray(res.upcoming) || Array.isArray(res.past))) {
             const partitioned = partitionAndSortEvents(res.upcoming, res.past);
             upcoming = partitioned.upcoming;
@@ -7822,7 +7841,7 @@ function openModal(id) {
       if (isFetchingEventsForTodayButton) return;
       isFetchingEventsForTodayButton = true;
       try {
-        const res = await callApi("miniapp_get_vr_events");
+        const res = await callApi("miniapp_get_vr_events", forceRefresh ? { force: "1" } : {});
         if (res && res.success && (Array.isArray(res.upcoming) || Array.isArray(res.past))) {
           const partitioned = partitionAndSortEvents(res.upcoming, res.past);
           vrEventsState.upcoming = partitioned.upcoming;
@@ -8073,7 +8092,7 @@ function openModal(id) {
 
       // 2. Chiamata API di sincronizzazione (Background se già in cache, Foreground se primo avvio)
       try {
-        const res = await callApi("miniapp_get_vr_events");
+        const res = await callApi("miniapp_get_vr_events", forceRefresh ? { force: "1" } : {});
         if (loadingEl) loadingEl.style.display = "none";
 
         if (!res || !res.success) {
@@ -8314,7 +8333,7 @@ function openModal(id) {
       if (!ev) {
         showLoader("Caricamento scheda...");
         try {
-          const res = await callApi("miniapp_get_vr_events");
+          const res = await callApi("miniapp_get_vr_events", forceRefresh ? { force: "1" } : {});
           if (res && res.success && (Array.isArray(res.upcoming) || Array.isArray(res.past))) {
             const partitioned = partitionAndSortEvents(res.upcoming, res.past);
             vrEventsState.upcoming = partitioned.upcoming;
@@ -9402,7 +9421,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=68").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=69").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
