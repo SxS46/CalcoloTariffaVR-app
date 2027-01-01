@@ -4753,6 +4753,7 @@
 
     function changeDashboardWeek(delta) {
       appState.dashboardWeekOffset = (appState.dashboardWeekOffset || 0) + delta;
+      _weekMonthRequests.forEach((v, k) => { if (v === "failed") _weekMonthRequests.delete(k); });
       renderDashboardWeek();
     }
 
@@ -4793,6 +4794,41 @@
       return 0;
     }
 
+    // Giornate di un mese: quello a video, oppure i dati già salvati. null se vanno ancora caricati.
+    const _weekMonthRequests = new Map();
+    function getWeekMonthEntries(dayDate) {
+      const shown = appState.loadedMonth?.date || appState.selectedDate;
+      if (isSameMonth(dayDate, shown)) return appState.entries || [];
+      const now = new Date();
+      if (dayDate > now && !isSameMonth(dayDate, now)) return [];
+      const tgUser = getTelegramUser();
+      if (!tgUser || !tgUser.id) return [];
+      const key = getMonthCacheKey(tgUser.id, dayDate.getFullYear(), dayDate.getMonth());
+      const cached = readMonthCache(key);
+      if (cached && cached.data) {
+        // Dati di oltre 5 minuti fa: si mostrano subito e si aggiornano in secondo piano
+        if (Date.now() - (cached.timestamp || 0) > 5 * 60 * 1000) setTimeout(() => loadWeekMonth(dayDate), 0);
+        return cached.data.entries || [];
+      }
+      return _weekMonthRequests.get(key) === "failed" ? undefined : null;
+    }
+
+    async function loadWeekMonth(dayDate) {
+      const tgUser = getTelegramUser();
+      const key = getMonthCacheKey(tgUser.id, dayDate.getFullYear(), dayDate.getMonth());
+      if (_weekMonthRequests.has(key)) return;
+      _weekMonthRequests.set(key, "loading");
+      try {
+        const res = await callApi("miniapp_get_month", { year: dayDate.getFullYear(), month: dayDate.getMonth() });
+        if (!res || !res.success) throw new Error("Mese non disponibile");
+        writeMonthCache(key, { monthName: res.monthName || getMonthLabel(dayDate), stats: res.stats, entries: res.entries || [] });
+        _weekMonthRequests.delete(key);
+      } catch (e) {
+        _weekMonthRequests.set(key, "failed");
+      }
+      renderDashboardWeek();
+    }
+
     function renderDashboardWeek() {
       const offset = appState.dashboardWeekOffset || 0;
       const now = new Date();
@@ -4831,13 +4867,21 @@
       let weekDaysWorked = 0;
       let weekTotalHours = 0;
       let weekTotalPay = 0;
+      let isWeekIncomplete = false;
 
       days.forEach((dayDate, idx) => {
         const iso = Utilities_formatDateOnly(dayDate);
         const isToday = (iso === todayIso);
         const isWeekend = (idx >= 5);
 
-        const entry = (appState.entries || []).find(e => e.date === iso);
+        const monthEntries = getWeekMonthEntries(dayDate);
+        if (!monthEntries) isWeekIncomplete = true;
+        if (monthEntries === null) loadWeekMonth(dayDate);
+        const dayEntries = (monthEntries || []).filter(e => e.date === iso);
+        if (dayEntries.length > 0) weekDaysWorked++;
+
+        // Una riga per ogni turno: nello stesso giorno possono essercene più di uno
+        (dayEntries.length > 0 ? dayEntries : [null]).forEach(entry => {
         const isLiveToday = (isToday && appState.activeShift && appState.activeShift.start);
 
         const rowDiv = document.createElement("div");
@@ -4857,7 +4901,6 @@
         `;
 
         if (entry) {
-          weekDaysWorked++;
           const hVal = getSafeEntryHours(entry);
           weekTotalHours += hVal;
           const pVal = Number(entry.total || entry.dayPay || 0);
@@ -4882,6 +4925,12 @@
           `;
           rowDiv.style.cursor = "pointer";
           rowDiv.onclick = () => openEditEntryModal(entry);
+        } else if (!monthEntries) {
+          dayBadgeHtml += `
+            <div style="font-size:11.5px;color:var(--text-muted);font-style:italic;">${monthEntries === null ? "Caricamento..." : "Dati non disponibili"}</div>
+          </div>
+          <div style="font-size:11.5px;color:rgba(255,255,255,0.2);">—</div>
+          `;
         } else if (isLiveToday) {
           dayBadgeHtml += `
             <div style="display:flex;align-items:center;gap:6px;">
@@ -4901,11 +4950,12 @@
 
         rowDiv.innerHTML = dayBadgeHtml;
         listContainer.appendChild(rowDiv);
+        });
       });
 
       const footerVals = document.getElementById("dash-week-summary-values");
       if (footerVals) {
-        footerVals.textContent = `${weekDaysWorked} gg • ${weekTotalHours.toFixed(1)} h • ${formatEuroAmount(weekTotalPay)}`;
+        footerVals.textContent = isWeekIncomplete ? "—" : `${weekDaysWorked} gg • ${weekTotalHours.toFixed(1)} h • ${formatEuroAmount(weekTotalPay)}`;
       }
     }
 
@@ -4982,7 +5032,7 @@
 
       const extraHalfHours = Math.ceil((dur - baseHours) * 2);
       if (extraHalfHours % 2 === 1) {
-        const straordRate = isCasa ? (Number(r.casaStraord || r.casaExtra) || 30) : (Number(r.trasfertaStraord || r.trasfStraord || r.trasfExtra) || 30);
+        const straordRate = Number(isCasa ? (r.casaStraord ?? r.casaExtra ?? 30) : (r.trasfertaStraord ?? r.trasfStraord ?? r.trasfExtra ?? 30));
         return Math.round((straordRate / 2) * 100) / 100;
       }
       return 0;
@@ -5218,6 +5268,14 @@
               row: entry.row
             };
           }
+        } else if (entryTime === targetTime + oneDayMs && eDec > 24 && exStartDec < eDec - 24) {
+          return {
+            type: (entry.type === "CASA" ? "🏠 Casa" : "🚗 Trasferta"),
+            date: entry.date,
+            start: entry.start,
+            end: entry.end,
+            row: entry.row
+          };
         }
       }
       return null;
@@ -5310,6 +5368,8 @@
           const btnSave = document.getElementById("btn-save-cal-colors");
           if (btnSave) btnSave.style.display = "none";
           showToast(`🎨 Colori aggiornati (${res.updatedCount || 0} eventi sincronizzati live)!`);
+        } else {
+          alert(res.error || "Colori non salvati. Riprova.");
         }
       } catch (e) {
         alert("Errore salvataggio colori: " + e.message);
@@ -6489,7 +6549,7 @@ function openModal(id) {
     }
 
     function openManualEntryModal() {
-      const today = new Date().toISOString().split('T')[0];
+      const today = Utilities_formatDateOnly(new Date());
       const manualDateEl = document.getElementById("manual-date");
       const manualTypeEl = document.getElementById("manual-type");
       manualDateEl.value = today;
@@ -6811,7 +6871,7 @@ function openModal(id) {
         });
 
         if (res.success) {
-          applySavedMonth(res, appState.selectedDate);
+          applySavedMonth(res, new Date(String(currentEditEntry.date).slice(0, 10) + "T12:00:00"));
           setRefreshButtonState("success");
           showToast(res.message || (isConn ? "✂️ Evento separato con successo!" : "🔗 Evento unito a quello di ieri!"));
           if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
@@ -6823,6 +6883,16 @@ function openModal(id) {
         setRefreshButtonState("idle");
         alert("Errore: " + e.message);
       }
+    }
+
+    // Giornata di un altro mese: i dati salvati di quel mese non valgono più
+    function forgetEditedMonth() {
+      const d = new Date(String(currentEditEntry?.date || "").slice(0, 10) + "T12:00:00");
+      const tgUser = getTelegramUser();
+      if (isNaN(d.getTime()) || isSameMonth(d, new Date()) || !tgUser || !tgUser.id) return;
+      const key = getMonthCacheKey(tgUser.id, d.getFullYear(), d.getMonth());
+      _memoryMonthCache.delete(key);
+      try { getAppStorage()?.removeItem(key); } catch (e) {}
     }
 
     async function confirmEditEntry() {
@@ -6870,6 +6940,7 @@ function openModal(id) {
 
         const res = await callApi("miniapp_update_entry", payload);
         if (res.success) {
+          forgetEditedMonth();
           applySavedMonth(res, new Date());
           setRefreshButtonState("success");
           showToast("💾 Modifiche salvate con successo!");
@@ -6900,6 +6971,7 @@ function openModal(id) {
           sheetName: sheetName
         });
         if (res.success) {
+          forgetEditedMonth();
           applySavedMonth(res, new Date());
           setRefreshButtonState("success");
           showToast("🗑️ Giornata eliminata!");
@@ -6983,6 +7055,8 @@ function openModal(id) {
           if (appState.user) appState.user.calendarSyncEnabled = res.calendarSyncEnabled;
           populateSettingsInputs();
           showToast(next ? "🟢 Sincronizzazione Calendar ATTIVATA!" : "🔴 Sincronizzazione Calendar DISATTIVATA");
+        } else {
+          alert(res.error || "Modifica non salvata. Riprova.");
         }
       } catch (e) {
         alert("Errore: " + e.message);
@@ -7394,6 +7468,12 @@ function openModal(id) {
       }
     }
 
+    // Straordinario: zero è valido, 30 € vale solo se il campo è vuoto
+    function overtimeFromInput(id) {
+      const v = document.getElementById(id).value;
+      return (v === "" || isNaN(Number(v))) ? 30 : Number(v);
+    }
+
     // Wizard Submission
     async function submitWizard() {
       if (appState.isWizardTestMode) {
@@ -7415,13 +7495,13 @@ function openModal(id) {
         casaFullHours: Number(document.getElementById("wiz-casa-full-hours").value) || 9,
         casaShortHours: wizData.casaHasHalf ? (Number(document.getElementById("wiz-casa-short-hours").value) || 4) : 0,
         casaShortPay: wizData.casaHasHalf ? (Number(document.getElementById("wiz-casa-short-pay").value) || cBase) : cBase,
-        casaStraord: Number(document.getElementById("wiz-casa-straord").value) || 30,
+        casaStraord: overtimeFromInput("wiz-casa-straord"),
 
         trasfBase: tBase,
         trasfFullHours: Number(document.getElementById("wiz-trasf-full-hours").value) || 9,
         trasfShortHours: wizData.trasfHasHalf ? (Number(document.getElementById("wiz-trasf-short-hours").value) || 4) : 0,
         trasfShortPay: wizData.trasfHasHalf ? (Number(document.getElementById("wiz-trasf-short-pay").value) || tBase) : tBase,
-        trasfStraord: Number(document.getElementById("wiz-trasf-straord").value) || 30,
+        trasfStraord: overtimeFromInput("wiz-trasf-straord"),
 
         weekendHolidayAsTrasferta: wizData.weekendRule || "ALL"
       };
@@ -7439,7 +7519,10 @@ function openModal(id) {
       try {
         const res = await callApi("miniapp_save_wizard", { wizard: JSON.stringify(wiz) });
         if (res.success) {
-          alert("🎉 Configurazione completata con successo!\n\nIl tuo profilo è ora attivo. Benvenuto a bordo!");
+          const warnings = res.warnings || [];
+          alert(warnings.length > 0
+            ? "✅ Il tuo profilo è attivo e le tariffe sono salvate.\n\n⚠️ Da completare nelle Impostazioni:\n• " + warnings.join("\n• ")
+            : "🎉 Configurazione completata con successo!\n\nIl tuo profilo è ora attivo. Benvenuto a bordo!");
           fetchDashboardData();
         } else {
           alert("Errore: " + res.error);
@@ -7902,7 +7985,8 @@ function openModal(id) {
       const seenIds = new Set();
       [...(rawUpcoming || []), ...(rawPast || [])].forEach(ev => {
         if (!ev || !ev.id) return;
-        const cleanId = String(ev.id).replace("#", "").trim();
+        // Un lavoro con più date separate compare una volta per ogni data
+        const cleanId = String(ev.id).replace("#", "").trim() + "|" + (ev.start || "") + "|" + (ev.end || "");
         if (!seenIds.has(cleanId)) {
           seenIds.add(cleanId);
           allEvents.push(ev);
@@ -8572,7 +8656,7 @@ function openModal(id) {
         }
 
         html += `
-          <div class="card" style="cursor:pointer;margin-bottom:10px;" onclick="openEventDetail('${ev.id}')">
+          <div class="card" style="cursor:pointer;margin-bottom:10px;" onclick="openEventDetail('${ev.id}', '${String(ev.start || "").replace(/[^\dTZ:/ .+-]/g, "")}')">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <span class="status-badge" style="background:rgba(14,165,233,0.15);color:var(--accent);font-weight:700;">#${ev.id}</span>
@@ -8610,7 +8694,7 @@ function openModal(id) {
       container.innerHTML = html;
     }
 
-    async function openEventDetail(eventId) {
+    async function openEventDetail(eventId, startStr) {
       const cleanTargetId = String(eventId || "").replace("#", "").trim();
       if (!cleanTargetId) {
         showToast("⚠️ Scheda lavoro non trovata a gestionale");
@@ -8619,7 +8703,8 @@ function openModal(id) {
 
       ensureVrEventsLoaded();
       let all = [...vrEventsState.upcoming, ...vrEventsState.past];
-      let ev = all.find(e => String(e.id).replace("#", "").trim() === cleanTargetId);
+      const sameJob = all.filter(e => String(e.id).replace("#", "").trim() === cleanTargetId);
+      let ev = sameJob.find(e => startStr && e.start === startStr) || sameJob[0];
 
       if (!ev) {
         showLoader("Caricamento scheda...");
@@ -9549,11 +9634,11 @@ function openModal(id) {
         hideLoader();
         if (res && res.success) {
           showToast("✅ Presenza confermata su Videorent!");
-          const ev = [...vrEventsState.upcoming, ...vrEventsState.past].find(e => String(e.id) === String(eventId));
-          if (ev) {
+          // La conferma vale per tutte le date del lavoro
+          [...vrEventsState.upcoming, ...vrEventsState.past].filter(e => String(e.id) === String(eventId)).forEach(ev => {
             ev.presenza_confirmed = 1;
             ev.isTechnicianConfirmed = true;
-          }
+          });
           // Salva lo stato confermato anche nella cache locale persistente
           writeEventsLocalCache(getEventsCacheKey("events"), {
             upcoming: vrEventsState.upcoming,
@@ -9728,7 +9813,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=76").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=77").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
