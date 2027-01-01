@@ -3072,7 +3072,7 @@
 
           <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:8px;">
             <strong>❓ Come funziona la Tariffa Concordata Fissa?</strong><br>
-            <span style="font-size:12px;color:var(--text-muted);">Quando inserisci o modifichi una giornata nella Mini App, attiva il toggle <em>"Tariffa Concordata Fissa"</em> e inserisci l'importo concordato: verrà applicata quella cifra esatta scavalcando il calcolo orario standard.</span>
+            <span style="font-size:12px;color:var(--text-muted);">Quando inserisci o modifichi una giornata nella Mini App, attiva il toggle <em>"Tariffa Concordata Fissa"</em> e inserisci l'importo concordato: verrà applicata quella cifra al posto del calcolo orario. Gli eventuali extra si aggiungono; la maggiorazione weekend è già compresa.</span>
           </div>
 
           <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:8px;">
@@ -4583,7 +4583,7 @@
       const s = appState.stats || {};
       document.getElementById("stats-month-name").textContent = appState.monthName || s.monthName || "Mese Corrente";
       const totalEur = s.totalPay !== undefined ? s.totalPay : (s.totalEuro !== undefined ? s.totalEuro : 0);
-      document.getElementById("stat-total-pay").textContent = totalEur + " €";
+      document.getElementById("stat-total-pay").textContent = formatEuroAmount(totalEur);
       
       const cDays = s.casaDays || 0;
       const tDays = (s.trasfertaDays !== undefined) ? s.trasfertaDays : (s.trasfDays || 0);
@@ -4591,7 +4591,7 @@
       const splitText = `(${cDays} C / ${tDays} T)`;
       document.getElementById("stat-total-days").textContent = totalDays;
       document.getElementById("stat-split-days").textContent = splitText;
-      document.getElementById("stat-extra-pay").textContent = (s.totalExtra || 0) + " €";
+      document.getElementById("stat-extra-pay").textContent = formatEuroAmount(s.totalExtra || 0);
 
       // Straordinari (importo + ore oltre soglia giornaliera)
       let otHours = s.overtimeHours;
@@ -4649,7 +4649,7 @@
       const dmName = document.getElementById("dash-month-name");
       if (dmName) dmName.textContent = appState.monthName || s.monthName || "Mese Corrente";
       const dmPay = document.getElementById("dash-month-total-pay");
-      if (dmPay) dmPay.textContent = totalEur + " €";
+      if (dmPay) dmPay.textContent = formatEuroAmount(totalEur);
       const dmDays = document.getElementById("dash-month-total-days");
       if (dmDays) dmDays.textContent = totalDays;
       const dmSplit = document.getElementById("dash-month-split-days");
@@ -4659,7 +4659,7 @@
       const dmOtHours = document.getElementById("dash-month-overtime-hours");
       if (dmOtHours) dmOtHours.textContent = otHoursText;
       const dmExtra = document.getElementById("dash-month-extra-pay");
-      if (dmExtra) dmExtra.textContent = (s.totalExtra || 0) + " €";
+      if (dmExtra) dmExtra.textContent = formatEuroAmount(s.totalExtra || 0);
       const dmAvgHourly = document.getElementById("dash-month-avg-hourly");
       if (dmAvgHourly) dmAvgHourly.textContent = avgHourlyText;
       const dmTotalHours = document.getElementById("dash-month-total-hours");
@@ -4692,7 +4692,7 @@
             div.onclick = () => openEditEntryModal(e);
 
             const rowTotal = (e.total !== undefined && e.total !== null) ? e.total : (e.dayPay || 0);
-            const displayTotal = rowTotal > 0 ? (rowTotal + ' €') : (e.dayPay > 0 ? e.dayPay + ' €' : '—');
+            const displayTotal = rowTotal > 0 ? formatEuroAmount(rowTotal) : (e.dayPay > 0 ? formatEuroAmount(e.dayPay) : '—');
             const fixedBadge = e.isFixedRate ? `<span style="font-size:10px;padding:2px 6px;border-radius:6px;background:rgba(56,189,248,0.15);color:var(--accent);margin-left:4px;font-weight:700;">💵 FISSA</span>` : '';
 
             div.innerHTML = `
@@ -4707,7 +4707,7 @@
               </div>
               <div class="entry-right">
                 <div class="entry-pay">${displayTotal}${fixedBadge}</div>
-                ${e.extra > 0 ? `<div class="entry-extra">+${e.extra} € extra</div>` : ''}
+                ${e.extra > 0 ? `<div class="entry-extra">+${formatEuroAmount(e.extra)} extra</div>` : ''}
               </div>
             `;
             listEl.appendChild(div);
@@ -4870,7 +4870,7 @@
             </div>
           </div>
           <div style="font-size:12px;font-weight:700;color:var(--text);">
-            ${pVal > 0 ? pVal + ' €' : '—'}
+            ${pVal > 0 ? formatEuroAmount(pVal) : '—'}
           </div>
           `;
           rowDiv.style.cursor = "pointer";
@@ -4898,7 +4898,7 @@
 
       const footerVals = document.getElementById("dash-week-summary-values");
       if (footerVals) {
-        footerVals.textContent = `${weekDaysWorked} gg • ${weekTotalHours.toFixed(1)} h • ${weekTotalPay} €`;
+        footerVals.textContent = `${weekDaysWorked} gg • ${weekTotalHours.toFixed(1)} h • ${formatEuroAmount(weekTotalPay)}`;
       }
     }
 
@@ -4933,7 +4933,7 @@
             <span style="font-size:11px;color:var(--text-muted);">${e.start}-${e.end}</span>
           </div>
           <div style="font-size:12px;font-weight:700;color:var(--accent);">
-            ${(e.total || e.dayPay || 0)} €
+            ${formatEuroAmount(e.total || e.dayPay || 0)}
           </div>
         `;
         container.appendChild(row);
@@ -6331,7 +6331,7 @@ function openModal(id) {
           if (hoursEl) hoursEl.textContent = `${s.start} - ${s.end} (${hNum.toFixed(1)}h)`;
 
           const baseEl = document.getElementById("summary-shift-base");
-          if (baseEl) baseEl.textContent = `${s.basePay} €`;
+          if (baseEl) baseEl.textContent = formatEuroAmount(s.basePay);
 
           // Maggiorazione Weekend / Festivi (Tariffa Trasferta su Casa)
           const weekendBonus = Number(s.weekendBonus || 0);
@@ -6340,7 +6340,7 @@ function openModal(id) {
           if (weekendRow && weekendEl) {
             if (weekendBonus > 0) {
               weekendRow.style.display = "flex";
-              weekendEl.textContent = `+${weekendBonus} €`;
+              weekendEl.textContent = `+${formatEuroAmount(weekendBonus)}`;
             } else {
               weekendRow.style.display = "none";
             }
@@ -6353,14 +6353,14 @@ function openModal(id) {
           if (extraRow && extraEl) {
             if (userExtra > 0) {
               extraRow.style.display = "flex";
-              extraEl.textContent = `+${userExtra} €`;
+              extraEl.textContent = `+${formatEuroAmount(userExtra)}`;
             } else {
               extraRow.style.display = "none";
             }
           }
 
           const totalEl = document.getElementById("summary-shift-total");
-          if (totalEl) totalEl.textContent = `${s.totalPay} €`;
+          if (totalEl) totalEl.textContent = formatEuroAmount(s.totalPay);
 
           // Apri il modal di riepilogo con i dati ufficiali del foglio
           openModal("modal-shift-summary");
@@ -6664,9 +6664,9 @@ function openModal(id) {
         item.style.borderRadius = "10px";
 
         const rowTotal = (e.total !== undefined && e.total !== null) ? e.total : (e.dayPay || 0);
-        const displayTotal = rowTotal > 0 ? (rowTotal + ' €') : (e.dayPay > 0 ? e.dayPay + ' €' : '—');
+        const displayTotal = rowTotal > 0 ? formatEuroAmount(rowTotal) : (e.dayPay > 0 ? formatEuroAmount(e.dayPay) : '—');
         const fixedBadge = e.isFixedRate ? `<span style="font-size:9.5px;padding:2px 5px;border-radius:4px;background:rgba(56,189,248,0.15);color:var(--accent);font-weight:700;">FISSA</span>` : '';
-        const extraBadge = (e.extra && Number(e.extra) > 0) ? `<span style="font-size:9.5px;padding:2px 5px;border-radius:4px;background:rgba(16,185,129,0.15);color:var(--success);font-weight:700;">+${e.extra}€</span>` : '';
+        const extraBadge = (e.extra && Number(e.extra) > 0) ? `<span style="font-size:9.5px;padding:2px 5px;border-radius:4px;background:rgba(16,185,129,0.15);color:var(--success);font-weight:700;">+${formatEuroAmount(e.extra)}</span>` : '';
 
         item.innerHTML = `
           <div style="display:flex;align-items:center;gap:10px;min-width:0;">
@@ -9705,7 +9705,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=74").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=75").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
