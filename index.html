@@ -2813,6 +2813,11 @@
       </div>
 
       <!-- Empty State -->
+      <div id="vr-error-state" style="display:none;text-align:center;padding:24px 14px;">
+        <div style="font-weight:700;font-size:15px;margin-bottom:6px;">Lavori non caricati</div>
+        <div id="vr-error-text" style="font-size:12px;color:var(--text-muted);margin-bottom:16px;"></div>
+        <button class="btn btn-outline" style="margin:0 auto;" onclick="openCompileVrModal()">Riprova</button>
+      </div>
       <div id="vr-empty-state" style="display:none;text-align:center;padding:24px 14px;">
         <div style="display:flex;justify-content:center;margin-bottom:10px;"><svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="var(--success)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg></div>
         <div style="font-weight:700;font-size:15px;margin-bottom:6px;">Tutto allineato!</div>
@@ -3408,8 +3413,10 @@
       const isPost = options.post || action === "miniapp_upload_vr_attachment" || (extraParams && extraParams.fileBase64);
       const isReadAction = !isPost && (action === "miniapp_init" || action === "miniapp_get_month" || action === "miniapp_get_history" || action === "miniapp_get_vr_events" || action === "miniapp_get_vr_event_detail" || action.startsWith("get_"));
 
-      if (!isReadAction && _inflightWriteRequests.has(action)) {
-        return await _inflightWriteRequests.get(action);
+      // Solo un doppio tocco sulla stessa operazione riusa la richiesta in corso: due conferme di lavori diversi partono entrambe
+      const writeKey = isReadAction ? "" : action + "|" + JSON.stringify(extraParams || {});
+      if (!isReadAction && _inflightWriteRequests.has(writeKey)) {
+        return await _inflightWriteRequests.get(writeKey);
       }
 
       // Disabilita temporaneamente i pulsanti submit dei modali aperti durante una scrittura in volo
@@ -3461,7 +3468,7 @@
           } finally {
           lockedModalBtns.forEach(b => { b.disabled = false; });
           if (!isReadAction) {
-            _inflightWriteRequests.delete(action);
+            _inflightWriteRequests.delete(writeKey);
             if (!action.startsWith("miniapp_get_")) _stateWriteSeq++;
             if (_resyncAfterWrite && !isStateWriteInFlight()) {
               _resyncAfterWrite = false;
@@ -3474,7 +3481,7 @@
       if (!isReadAction) {
         if (!action.startsWith("miniapp_get_")) _stateWriteSeq++;
         const writePromise = runWriteOrPost();
-        _inflightWriteRequests.set(action, writePromise);
+        _inflightWriteRequests.set(writeKey, writePromise);
         return await writePromise;
       }
 
@@ -7071,16 +7078,27 @@ function openModal(id) {
       const loadingEl = document.getElementById("vr-uncompiled-loading");
       const containerEl = document.getElementById("vr-uncompiled-container");
       const emptyEl = document.getElementById("vr-empty-state");
+      const errorEl = document.getElementById("vr-error-state");
+      const showError = text => {
+        if (loadingEl) loadingEl.style.display = "none";
+        document.getElementById("vr-error-text").textContent = text;
+        errorEl.style.display = "block";
+      };
 
       if (loadingEl) loadingEl.style.display = "block";
       if (containerEl) containerEl.style.display = "none";
       if (emptyEl) emptyEl.style.display = "none";
+      errorEl.style.display = "none";
 
       try {
         const res = await callApi("miniapp_get_uncompiled_jobs");
+        if (!res || !res.success) {
+          showError((res && res.error) || "Videorent non risponde. Riprova tra poco.");
+          return;
+        }
         if (loadingEl) loadingEl.style.display = "none";
 
-        if (res.success && res.uncompiled && res.uncompiled.length > 0) {
+        if (res.uncompiled && res.uncompiled.length > 0) {
           vrUncompiledJobs = res.uncompiled;
           renderVrUncompiledList();
           if (containerEl) containerEl.style.display = "block";
@@ -7088,8 +7106,7 @@ function openModal(id) {
           if (emptyEl) emptyEl.style.display = "block";
         }
       } catch (e) {
-        if (loadingEl) loadingEl.style.display = "none";
-        if (emptyEl) emptyEl.style.display = "block";
+        showError(LOAD_ERROR_TEXT);
       }
     }
 
@@ -7178,7 +7195,7 @@ function openModal(id) {
       try {
         const res = await callApi("miniapp_compile_vr_all", { jobId: String(jobId) });
         if (res.success) {
-          showToast(`⚡ Lavoro #${jobId} compilato con successo!`);
+          showToast(res.compiledCount > 0 ? `⚡ Lavoro #${jobId} compilato con successo!` : res.message);
         } else {
           alert("Errore: " + (res.error || "Operazione non riuscita"));
         }
@@ -9524,7 +9541,7 @@ function openModal(id) {
 
     async function confirmPresenceDirect(eventId) {
       const ok = await askConfirmation(`Vuoi confermare la tua presenza su Videorent per il lavoro #${eventId}?`);
-      if (!ok) return;
+      if (!ok) return false;
 
       showLoader("Conferma presenza...");
       try {
@@ -9543,6 +9560,7 @@ function openModal(id) {
             past: vrEventsState.past
           });
           renderEventsList();
+          return true;
         } else {
           alert("Errore conferma presenza: " + (res?.error || "Operazione non riuscita"));
         }
@@ -9550,11 +9568,16 @@ function openModal(id) {
         hideLoader();
         alert("Errore: " + (e.message || String(e)));
       }
+      return false;
     }
 
     async function confirmPresenceFromModal() {
-      if (!vrEventsState.currentEventDetail) return;
-      await confirmPresenceDirect(vrEventsState.currentEventDetail.id);
+      const detail = vrEventsState.currentEventDetail;
+      if (!detail) return;
+      if (!await confirmPresenceDirect(detail.id)) return;
+      detail.presenza_confirmed = 1;
+      detail.isTechnicianConfirmed = true;
+      if (vrEventsState.currentEventDetail !== detail) return; // Nel frattempo è stato aperto un altro lavoro
       const presCard = document.getElementById("ev-presence-action-card");
       if (presCard) presCard.style.display = "none";
       const statusBadge = document.getElementById("ev-detail-status-badge");
@@ -9705,7 +9728,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=75").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=76").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
