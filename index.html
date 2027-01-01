@@ -2491,6 +2491,18 @@
     </div>
   </div>
 
+  <!-- MODAL: SCEGLI IL LAVORO (più lavori nello stesso giorno) -->
+  <div id="modal-choose-job" class="modal-overlay">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div class="modal-title">Per quale lavoro?</div>
+        <button class="close-btn" onclick="closeModal('modal-choose-job')">✕</button>
+      </div>
+      <p style="font-size:13px;color:var(--text-muted);margin-bottom:12px;">Quel giorno hai più lavori in programma.</p>
+      <div id="choose-job-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
+  </div>
+
   <!-- MODAL: CHIUDI TURNO -->
   <div id="modal-end-shift" class="modal-overlay">
     <div class="modal-sheet">
@@ -2705,6 +2717,12 @@
         </div>
       </div>
 
+      <!-- Lavoro (solo se quel giorno ce n'è più di uno) -->
+      <div class="form-group" id="edit-job-group" style="display:none;">
+        <label class="form-label">Lavoro</label>
+        <select id="edit-job" class="form-select"></select>
+      </div>
+
       <!-- Orari Inizio e Fine -->
       <div class="form-group">
         <label class="form-label">Orario Inizio</label>
@@ -2733,7 +2751,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
           <div style="font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px;"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>Tariffa Concordata / Forfait</div>
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;color:var(--text-muted);">
-            <input type="checkbox" id="edit-is-fixed" onchange="toggleEditFixedPay(this.checked)">
+            <input type="checkbox" id="edit-is-fixed" onchange="onEditFixedToggle(this.checked)">
             <span>Attiva</span>
           </label>
         </div>
@@ -2813,6 +2831,11 @@
       </div>
 
       <!-- Empty State -->
+      <div id="vr-error-state" style="display:none;text-align:center;padding:24px 14px;">
+        <div style="font-weight:700;font-size:15px;margin-bottom:6px;">Lavori non caricati</div>
+        <div id="vr-error-text" style="font-size:12px;color:var(--text-muted);margin-bottom:16px;"></div>
+        <button class="btn btn-outline" style="margin:0 auto;" onclick="openCompileVrModal()">Riprova</button>
+      </div>
       <div id="vr-empty-state" style="display:none;text-align:center;padding:24px 14px;">
         <div style="display:flex;justify-content:center;margin-bottom:10px;"><svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="var(--success)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg></div>
         <div style="font-weight:700;font-size:15px;margin-bottom:6px;">Tutto allineato!</div>
@@ -3072,7 +3095,7 @@
 
           <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:8px;">
             <strong>❓ Come funziona la Tariffa Concordata Fissa?</strong><br>
-            <span style="font-size:12px;color:var(--text-muted);">Quando inserisci o modifichi una giornata nella Mini App, attiva il toggle <em>"Tariffa Concordata Fissa"</em> e inserisci l'importo concordato: verrà applicata quella cifra esatta scavalcando il calcolo orario standard.</span>
+            <span style="font-size:12px;color:var(--text-muted);">Quando inserisci o modifichi una giornata nella Mini App, attiva il toggle <em>"Tariffa Concordata Fissa"</em> e inserisci l'importo concordato: verrà applicata quella cifra al posto del calcolo orario. Gli eventuali extra si aggiungono; la maggiorazione weekend è già compresa.</span>
           </div>
 
           <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:8px;">
@@ -3408,8 +3431,10 @@
       const isPost = options.post || action === "miniapp_upload_vr_attachment" || (extraParams && extraParams.fileBase64);
       const isReadAction = !isPost && (action === "miniapp_init" || action === "miniapp_get_month" || action === "miniapp_get_history" || action === "miniapp_get_vr_events" || action === "miniapp_get_vr_event_detail" || action.startsWith("get_"));
 
-      if (!isReadAction && _inflightWriteRequests.has(action)) {
-        return await _inflightWriteRequests.get(action);
+      // Solo un doppio tocco sulla stessa operazione riusa la richiesta in corso: due conferme di lavori diversi partono entrambe
+      const writeKey = isReadAction ? "" : action + "|" + JSON.stringify(extraParams || {});
+      if (!isReadAction && _inflightWriteRequests.has(writeKey)) {
+        return await _inflightWriteRequests.get(writeKey);
       }
 
       // Disabilita temporaneamente i pulsanti submit dei modali aperti durante una scrittura in volo
@@ -3461,7 +3486,7 @@
           } finally {
           lockedModalBtns.forEach(b => { b.disabled = false; });
           if (!isReadAction) {
-            _inflightWriteRequests.delete(action);
+            _inflightWriteRequests.delete(writeKey);
             if (!action.startsWith("miniapp_get_")) _stateWriteSeq++;
             if (_resyncAfterWrite && !isStateWriteInFlight()) {
               _resyncAfterWrite = false;
@@ -3474,7 +3499,7 @@
       if (!isReadAction) {
         if (!action.startsWith("miniapp_get_")) _stateWriteSeq++;
         const writePromise = runWriteOrPost();
-        _inflightWriteRequests.set(action, writePromise);
+        _inflightWriteRequests.set(writeKey, writePromise);
         return await writePromise;
       }
 
@@ -3592,7 +3617,7 @@
     }
 
     // Avvio non riuscito: messaggio a tutto schermo con pulsante per riprovare
-    function showBootMessage(text) {
+    function showBootMessage(text, btnText = "Riprova", onBtnClick = () => fetchDashboardData()) {
       showLoader(text);
       const spinner = document.querySelector("#loader .spinner");
       if (spinner) spinner.style.display = "none";
@@ -3601,8 +3626,8 @@
       const btn = document.createElement("button");
       btn.className = "btn btn-primary btn-sm";
       btn.style.cssText = "margin:16px auto 0;display:flex;";
-      btn.textContent = "Riprova";
-      btn.onclick = () => fetchDashboardData();
+      btn.textContent = btnText;
+      btn.onclick = onBtnClick;
       msgEl.appendChild(btn);
     }
 
@@ -3726,6 +3751,14 @@
       try {
         const data = await callApi("miniapp_init", forceRefresh ? { force: "1" } : {});
         if (seq !== _dashboardSeq) return; // Superato da un aggiornamento più recente
+
+        // Accesso non verificabile o scaduto: riprovare non serve, l'app va riaperta da Telegram
+        if (data && data.sessionExpired) {
+          keepLoader = true;
+          setRefreshButtonState("idle");
+          showBootMessage(data.error, "Chiudi", () => tg?.close?.());
+          return;
+        }
 
         if (!data || !data.success) {
           handleLoadFailure();
@@ -4575,7 +4608,7 @@
       const s = appState.stats || {};
       document.getElementById("stats-month-name").textContent = appState.monthName || s.monthName || "Mese Corrente";
       const totalEur = s.totalPay !== undefined ? s.totalPay : (s.totalEuro !== undefined ? s.totalEuro : 0);
-      document.getElementById("stat-total-pay").textContent = totalEur + " €";
+      document.getElementById("stat-total-pay").textContent = formatEuroAmount(totalEur);
       
       const cDays = s.casaDays || 0;
       const tDays = (s.trasfertaDays !== undefined) ? s.trasfertaDays : (s.trasfDays || 0);
@@ -4583,7 +4616,7 @@
       const splitText = `(${cDays} C / ${tDays} T)`;
       document.getElementById("stat-total-days").textContent = totalDays;
       document.getElementById("stat-split-days").textContent = splitText;
-      document.getElementById("stat-extra-pay").textContent = (s.totalExtra || 0) + " €";
+      document.getElementById("stat-extra-pay").textContent = formatEuroAmount(s.totalExtra || 0);
 
       // Straordinari (importo + ore oltre soglia giornaliera)
       let otHours = s.overtimeHours;
@@ -4641,7 +4674,7 @@
       const dmName = document.getElementById("dash-month-name");
       if (dmName) dmName.textContent = appState.monthName || s.monthName || "Mese Corrente";
       const dmPay = document.getElementById("dash-month-total-pay");
-      if (dmPay) dmPay.textContent = totalEur + " €";
+      if (dmPay) dmPay.textContent = formatEuroAmount(totalEur);
       const dmDays = document.getElementById("dash-month-total-days");
       if (dmDays) dmDays.textContent = totalDays;
       const dmSplit = document.getElementById("dash-month-split-days");
@@ -4651,7 +4684,7 @@
       const dmOtHours = document.getElementById("dash-month-overtime-hours");
       if (dmOtHours) dmOtHours.textContent = otHoursText;
       const dmExtra = document.getElementById("dash-month-extra-pay");
-      if (dmExtra) dmExtra.textContent = (s.totalExtra || 0) + " €";
+      if (dmExtra) dmExtra.textContent = formatEuroAmount(s.totalExtra || 0);
       const dmAvgHourly = document.getElementById("dash-month-avg-hourly");
       if (dmAvgHourly) dmAvgHourly.textContent = avgHourlyText;
       const dmTotalHours = document.getElementById("dash-month-total-hours");
@@ -4684,7 +4717,7 @@
             div.onclick = () => openEditEntryModal(e);
 
             const rowTotal = (e.total !== undefined && e.total !== null) ? e.total : (e.dayPay || 0);
-            const displayTotal = rowTotal > 0 ? (rowTotal + ' €') : (e.dayPay > 0 ? e.dayPay + ' €' : '—');
+            const displayTotal = rowTotal > 0 ? formatEuroAmount(rowTotal) : (e.dayPay > 0 ? formatEuroAmount(e.dayPay) : '—');
             const fixedBadge = e.isFixedRate ? `<span style="font-size:10px;padding:2px 6px;border-radius:6px;background:rgba(56,189,248,0.15);color:var(--accent);margin-left:4px;font-weight:700;">💵 FISSA</span>` : '';
 
             div.innerHTML = `
@@ -4699,7 +4732,7 @@
               </div>
               <div class="entry-right">
                 <div class="entry-pay">${displayTotal}${fixedBadge}</div>
-                ${e.extra > 0 ? `<div class="entry-extra">+${e.extra} € extra</div>` : ''}
+                ${e.extra > 0 ? `<div class="entry-extra">+${formatEuroAmount(e.extra)} extra</div>` : ''}
               </div>
             `;
             listEl.appendChild(div);
@@ -4738,6 +4771,7 @@
 
     function changeDashboardWeek(delta) {
       appState.dashboardWeekOffset = (appState.dashboardWeekOffset || 0) + delta;
+      _weekMonthRequests.forEach((v, k) => { if (v === "failed") _weekMonthRequests.delete(k); });
       renderDashboardWeek();
     }
 
@@ -4778,6 +4812,41 @@
       return 0;
     }
 
+    // Giornate di un mese: quello a video, oppure i dati già salvati. null se vanno ancora caricati.
+    const _weekMonthRequests = new Map();
+    function getWeekMonthEntries(dayDate) {
+      const shown = appState.loadedMonth?.date || appState.selectedDate;
+      if (isSameMonth(dayDate, shown)) return appState.entries || [];
+      const now = new Date();
+      if (dayDate > now && !isSameMonth(dayDate, now)) return [];
+      const tgUser = getTelegramUser();
+      if (!tgUser || !tgUser.id) return [];
+      const key = getMonthCacheKey(tgUser.id, dayDate.getFullYear(), dayDate.getMonth());
+      const cached = readMonthCache(key);
+      if (cached && cached.data) {
+        // Dati di oltre 5 minuti fa: si mostrano subito e si aggiornano in secondo piano
+        if (Date.now() - (cached.timestamp || 0) > 5 * 60 * 1000) setTimeout(() => loadWeekMonth(dayDate), 0);
+        return cached.data.entries || [];
+      }
+      return _weekMonthRequests.get(key) === "failed" ? undefined : null;
+    }
+
+    async function loadWeekMonth(dayDate) {
+      const tgUser = getTelegramUser();
+      const key = getMonthCacheKey(tgUser.id, dayDate.getFullYear(), dayDate.getMonth());
+      if (_weekMonthRequests.has(key)) return;
+      _weekMonthRequests.set(key, "loading");
+      try {
+        const res = await callApi("miniapp_get_month", { year: dayDate.getFullYear(), month: dayDate.getMonth() });
+        if (!res || !res.success) throw new Error("Mese non disponibile");
+        writeMonthCache(key, { monthName: res.monthName || getMonthLabel(dayDate), stats: res.stats, entries: res.entries || [] });
+        _weekMonthRequests.delete(key);
+      } catch (e) {
+        _weekMonthRequests.set(key, "failed");
+      }
+      renderDashboardWeek();
+    }
+
     function renderDashboardWeek() {
       const offset = appState.dashboardWeekOffset || 0;
       const now = new Date();
@@ -4816,13 +4885,21 @@
       let weekDaysWorked = 0;
       let weekTotalHours = 0;
       let weekTotalPay = 0;
+      let isWeekIncomplete = false;
 
       days.forEach((dayDate, idx) => {
         const iso = Utilities_formatDateOnly(dayDate);
         const isToday = (iso === todayIso);
         const isWeekend = (idx >= 5);
 
-        const entry = (appState.entries || []).find(e => e.date === iso);
+        const monthEntries = getWeekMonthEntries(dayDate);
+        if (!monthEntries) isWeekIncomplete = true;
+        if (monthEntries === null) loadWeekMonth(dayDate);
+        const dayEntries = (monthEntries || []).filter(e => e.date === iso);
+        if (dayEntries.length > 0) weekDaysWorked++;
+
+        // Una riga per ogni turno: nello stesso giorno possono essercene più di uno
+        (dayEntries.length > 0 ? dayEntries : [null]).forEach(entry => {
         const isLiveToday = (isToday && appState.activeShift && appState.activeShift.start);
 
         const rowDiv = document.createElement("div");
@@ -4842,7 +4919,6 @@
         `;
 
         if (entry) {
-          weekDaysWorked++;
           const hVal = getSafeEntryHours(entry);
           weekTotalHours += hVal;
           const pVal = Number(entry.total || entry.dayPay || 0);
@@ -4862,11 +4938,17 @@
             </div>
           </div>
           <div style="font-size:12px;font-weight:700;color:var(--text);">
-            ${pVal > 0 ? pVal + ' €' : '—'}
+            ${pVal > 0 ? formatEuroAmount(pVal) : '—'}
           </div>
           `;
           rowDiv.style.cursor = "pointer";
           rowDiv.onclick = () => openEditEntryModal(entry);
+        } else if (!monthEntries) {
+          dayBadgeHtml += `
+            <div style="font-size:11.5px;color:var(--text-muted);font-style:italic;">${monthEntries === null ? "Caricamento..." : "Dati non disponibili"}</div>
+          </div>
+          <div style="font-size:11.5px;color:rgba(255,255,255,0.2);">—</div>
+          `;
         } else if (isLiveToday) {
           dayBadgeHtml += `
             <div style="display:flex;align-items:center;gap:6px;">
@@ -4886,11 +4968,12 @@
 
         rowDiv.innerHTML = dayBadgeHtml;
         listContainer.appendChild(rowDiv);
+        });
       });
 
       const footerVals = document.getElementById("dash-week-summary-values");
       if (footerVals) {
-        footerVals.textContent = `${weekDaysWorked} gg • ${weekTotalHours.toFixed(1)} h • ${weekTotalPay} €`;
+        footerVals.textContent = isWeekIncomplete ? "—" : `${weekDaysWorked} gg • ${weekTotalHours.toFixed(1)} h • ${formatEuroAmount(weekTotalPay)}`;
       }
     }
 
@@ -4925,7 +5008,7 @@
             <span style="font-size:11px;color:var(--text-muted);">${e.start}-${e.end}</span>
           </div>
           <div style="font-size:12px;font-weight:700;color:var(--accent);">
-            ${(e.total || e.dayPay || 0)} €
+            ${formatEuroAmount(e.total || e.dayPay || 0)}
           </div>
         `;
         container.appendChild(row);
@@ -4967,7 +5050,7 @@
 
       const extraHalfHours = Math.ceil((dur - baseHours) * 2);
       if (extraHalfHours % 2 === 1) {
-        const straordRate = isCasa ? (Number(r.casaStraord || r.casaExtra) || 30) : (Number(r.trasfertaStraord || r.trasfStraord || r.trasfExtra) || 30);
+        const straordRate = Number(isCasa ? (r.casaStraord ?? r.casaExtra ?? 30) : (r.trasfertaStraord ?? r.trasfStraord ?? r.trasfExtra ?? 30));
         return Math.round((straordRate / 2) * 100) / 100;
       }
       return 0;
@@ -5203,6 +5286,14 @@
               row: entry.row
             };
           }
+        } else if (entryTime === targetTime + oneDayMs && eDec > 24 && exStartDec < eDec - 24) {
+          return {
+            type: (entry.type === "CASA" ? "🏠 Casa" : "🚗 Trasferta"),
+            date: entry.date,
+            start: entry.start,
+            end: entry.end,
+            row: entry.row
+          };
         }
       }
       return null;
@@ -5295,6 +5386,8 @@
           const btnSave = document.getElementById("btn-save-cal-colors");
           if (btnSave) btnSave.style.display = "none";
           showToast(`🎨 Colori aggiornati (${res.updatedCount || 0} eventi sincronizzati live)!`);
+        } else {
+          alert(res.error || "Colori non salvati. Riprova.");
         }
       } catch (e) {
         alert("Errore salvataggio colori: " + e.message);
@@ -5867,6 +5960,7 @@ function openModal(id) {
     function closeModal(id) {
       const el = document.getElementById(id);
       if (el) el.classList.remove("open");
+      if (id === "modal-choose-job") settleJobChoice(null);
       if (id === "modal-pdf-preview") {
         const iframe = document.getElementById("pdf-preview-frame");
         if (iframe) iframe.srcdoc = "";
@@ -6097,6 +6191,74 @@ function openModal(id) {
       openModal("modal-start-shift");
     }
 
+    // =========================================================================
+    // PIÙ LAVORI NELLO STESSO GIORNO
+    // =========================================================================
+    // Lavori in programma in una data. Un turno notturno conta solo nel giorno in cui inizia.
+    function getVrJobsOnDate(iso) {
+      const jobs = [];
+      [...(vrEventsState.upcoming || []), ...(vrEventsState.past || [])].forEach(ev => {
+        if (!ev || !ev.id || !ev.start) return;
+        const sDate = parseEventDateSafe(ev.start, false);
+        const eDate = (ev.end && parseEventDateSafe(ev.end, true)) || sDate;
+        if (!sDate) return;
+        const sIso = Utilities_formatDateOnly(sDate);
+        let eIso = Utilities_formatDateOnly(eDate);
+        const nextIso = Utilities_formatDateOnly(new Date(sDate.getFullYear(), sDate.getMonth(), sDate.getDate() + 1));
+        if (eIso === nextIso && eDate - sDate <= 18 * 3600000) eIso = sIso;
+        const id = String(ev.id).replace("#", "").trim();
+        if (iso >= sIso && iso <= eIso && !jobs.some(j => j.id === id)) jobs.push({ id: id, title: getEventCleanTitle(ev) });
+      });
+      return jobs;
+    }
+
+    function getSingleJobHint(iso) {
+      try {
+        const jobs = getVrJobsOnDate(iso);
+        return jobs.length === 1 ? "#" + jobs[0].id : "";
+      } catch (e) { return ""; }
+    }
+
+    let _jobChoiceResolve = null;
+    function settleJobChoice(value) {
+      const resolve = _jobChoiceResolve;
+      _jobChoiceResolve = null;
+      if (resolve) resolve(value);
+    }
+
+    function askJobChoice(choices) {
+      settleJobChoice(null);
+      const list = document.getElementById("choose-job-list");
+      list.textContent = "";
+      const addButton = (label, value) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-outline";
+        btn.style.cssText = "width:100%;text-align:left;justify-content:flex-start;";
+        btn.textContent = label;
+        btn.addEventListener("click", () => {
+          settleJobChoice(value);
+          closeModal("modal-choose-job");
+        });
+        list.appendChild(btn);
+      };
+      choices.forEach(c => addButton(["#" + c.id, c.start, c.title].filter(Boolean).join(" • "), String(c.id)));
+      addButton("Nessuno di questi", "NONE");
+      return new Promise(resolve => {
+        _jobChoiceResolve = resolve;
+        openModal("modal-choose-job");
+      });
+    }
+
+    // Salva una giornata: se quel giorno ci sono più lavori chiede quale. Chiudendo la scelta non salva nulla.
+    async function callApiWithJobChoice(action, payload) {
+      const res = await callApi(action, Object.assign({ canChooseJob: "1" }, payload));
+      if (!res || !Array.isArray(res.jobChoices)) return res;
+      const jobId = await askJobChoice(res.jobChoices);
+      if (jobId === null) return { success: false, cancelled: true };
+      return await callApi(action, Object.assign({}, payload, { jobId: jobId }));
+    }
+
     let isShiftActionInProgress = false;
 
     async function confirmStartShift() {
@@ -6107,22 +6269,8 @@ function openModal(id) {
 
       closeModal("modal-start-shift");
 
-      // Rilevamento automatico commessa odierna da elenco eventi Videorent
-      let todayJobId = "";
-      try {
-        const now = new Date();
-        const todayIso = Utilities_formatDateOnly(now);
-        const allEvs = [...(vrEventsState.upcoming || []), ...(vrEventsState.past || [])];
-        const matchEv = allEvs.find(ev => {
-          if (!ev || !ev.start) return false;
-          const sIso = String(ev.start).split("T")[0].split(" ")[0];
-          const eIso = ev.end ? String(ev.end).split("T")[0].split(" ")[0] : sIso;
-          return todayIso >= sIso && todayIso <= eIso;
-        });
-        if (matchEv && matchEv.id) {
-          todayJobId = "#" + String(matchEv.id).replace("#", "").trim();
-        }
-      } catch(eEv) {}
+      // Lavoro di oggi, solo se è uno solo
+      const todayJobId = getSingleJobHint(Utilities_formatDateOnly(new Date()));
 
       // Optimistic UI: aggiorna subito la schermata e salva in background
       const prevShiftBackup = appState.activeShift ? JSON.parse(JSON.stringify(appState.activeShift)) : null;
@@ -6152,7 +6300,7 @@ function openModal(id) {
       }
 
       try {
-        const res = await callApi("miniapp_start_shift", { type: type, start: start, jobId: todayJobId });
+        const res = await callApiWithJobChoice("miniapp_start_shift", { type: type, start: start, jobHint: todayJobId });
         if (res.success) {
           appState.activeShift = res.activeShift;
           renderActiveShift();
@@ -6178,7 +6326,7 @@ function openModal(id) {
             }
           }
           setRefreshButtonState("idle");
-          alert("Errore: " + res.error);
+          if (!res.cancelled) alert("Errore: " + res.error);
         }
       } catch (e) {
         appState.activeShift = prevShiftBackup;
@@ -6269,27 +6417,13 @@ function openModal(id) {
       renderDashboardMonthPreview();
       updateTodayEventQuickButton();
 
-      // Rilevamento commessa odierna se non presente nello stato
-      let endJobId = shiftBackup?.jobId || "";
-      if (!endJobId) {
-        try {
-          const sDateObj = shiftBackup?.dateObj ? new Date(shiftBackup.dateObj) : new Date();
-          const targetIso = Utilities_formatDateOnly(sDateObj);
-          const allEvs = [...(vrEventsState.upcoming || []), ...(vrEventsState.past || [])];
-          const matchEv = allEvs.find(ev => {
-            if (!ev || !ev.start) return false;
-            const sIso = String(ev.start).split("T")[0].split(" ")[0];
-            const eIso = ev.end ? String(ev.end).split("T")[0].split(" ")[0] : sIso;
-            return targetIso >= sIso && targetIso <= eIso;
-          });
-          if (matchEv && matchEv.id) {
-            endJobId = "#" + String(matchEv.id).replace("#", "").trim();
-          }
-        } catch(eEv) {}
-      }
+      // Lavoro scelto all'apertura, altrimenti quello del giorno se è uno solo
+      const shiftDay = shiftBackup?.dateObj ? new Date(shiftBackup.dateObj) : new Date();
+      const endPayload = { end: end, extra: extra, jobHint: getSingleJobHint(Utilities_formatDateOnly(shiftDay)) };
+      if (shiftBackup?.jobId) endPayload.jobId = shiftBackup.jobId;
 
       try {
-        const res = await callApi("miniapp_end_shift", { end: end, extra: extra, jobId: endJobId });
+        const res = await callApiWithJobChoice("miniapp_end_shift", endPayload);
 
         if (res.success && res.shiftSummary) {
           appState.activeShift = null;
@@ -6323,7 +6457,7 @@ function openModal(id) {
           if (hoursEl) hoursEl.textContent = `${s.start} - ${s.end} (${hNum.toFixed(1)}h)`;
 
           const baseEl = document.getElementById("summary-shift-base");
-          if (baseEl) baseEl.textContent = `${s.basePay} €`;
+          if (baseEl) baseEl.textContent = formatEuroAmount(s.basePay);
 
           // Maggiorazione Weekend / Festivi (Tariffa Trasferta su Casa)
           const weekendBonus = Number(s.weekendBonus || 0);
@@ -6332,7 +6466,7 @@ function openModal(id) {
           if (weekendRow && weekendEl) {
             if (weekendBonus > 0) {
               weekendRow.style.display = "flex";
-              weekendEl.textContent = `+${weekendBonus} €`;
+              weekendEl.textContent = `+${formatEuroAmount(weekendBonus)}`;
             } else {
               weekendRow.style.display = "none";
             }
@@ -6345,14 +6479,14 @@ function openModal(id) {
           if (extraRow && extraEl) {
             if (userExtra > 0) {
               extraRow.style.display = "flex";
-              extraEl.textContent = `+${userExtra} €`;
+              extraEl.textContent = `+${formatEuroAmount(userExtra)}`;
             } else {
               extraRow.style.display = "none";
             }
           }
 
           const totalEl = document.getElementById("summary-shift-total");
-          if (totalEl) totalEl.textContent = `${s.totalPay} €`;
+          if (totalEl) totalEl.textContent = formatEuroAmount(s.totalPay);
 
           // Apri il modal di riepilogo con i dati ufficiali del foglio
           openModal("modal-shift-summary");
@@ -6383,7 +6517,7 @@ function openModal(id) {
           renderDashboardMonthPreview();
           updateTodayEventQuickButton();
           setRefreshButtonState("idle");
-          alert("Impossibile salvare il turno: " + (res.error || res.message || "Riprova tra poco"));
+          if (!res.cancelled) alert("Impossibile salvare il turno: " + (res.error || res.message || "Riprova tra poco"));
         }
       } catch (e) {
         appState.activeShift = shiftBackup;
@@ -6474,7 +6608,7 @@ function openModal(id) {
     }
 
     function openManualEntryModal() {
-      const today = new Date().toISOString().split('T')[0];
+      const today = Utilities_formatDateOnly(new Date());
       const manualDateEl = document.getElementById("manual-date");
       const manualTypeEl = document.getElementById("manual-type");
       manualDateEl.value = today;
@@ -6569,14 +6703,14 @@ function openModal(id) {
           payload.fixedPay = fixedPay || 0;
         }
 
-        const res = await callApi("miniapp_add_manual_entry", payload);
+        const res = await callApiWithJobChoice("miniapp_add_manual_entry", payload);
         if (res.success) {
           applySavedMonth(res, new Date(date + "T12:00:00"));
           setRefreshButtonState("success");
           showToast("💾 Giornata aggiunta con successo!");
         } else {
           setRefreshButtonState("idle");
-          alert("Errore: " + res.error);
+          if (!res.cancelled) alert("Errore: " + res.error);
         }
       } catch (e) {
         setRefreshButtonState("idle");
@@ -6586,6 +6720,26 @@ function openModal(id) {
 
     // Edit / Delete Entry (Parità Completa col Bot)
     let currentEditType = "CASA";
+
+    // Con più lavori nello stesso giorno si può correggere a quale appartiene la giornata
+    function renderEditJobSelect(entry) {
+      const group = document.getElementById("edit-job-group");
+      const select = document.getElementById("edit-job");
+      if (!group || !select) return;
+      const current = String(entry.jobId || "").replace("#", "").trim();
+      let jobs = [];
+      try {
+        ensureVrEventsLoaded();
+        jobs = getVrJobsOnDate(String(entry.date || "").slice(0, 10));
+      } catch (e) {}
+      const canChoose = jobs.length > 1;
+      if (current && !jobs.some(j => j.id === current)) jobs.unshift({ id: current, title: "" });
+      select.textContent = "";
+      if (!current) select.add(new Option("Da scegliere", ""));
+      jobs.forEach(j => select.add(new Option(["#" + j.id, j.title].filter(Boolean).join(" • "), j.id)));
+      select.value = current;
+      group.style.display = canChoose ? "block" : "none";
+    }
 
     function updateEditWeekendAlert() {
       const alertEl = document.getElementById("edit-modal-weekend-alert");
@@ -6606,6 +6760,24 @@ function openModal(id) {
       }
       updateEditWeekendAlert();
       updateEditModalRoundSuggestion();
+    }
+
+    // Il compenso fisso comprende già la maggiorazione di weekend e festivi: negli extra restano solo quelli inseriti a mano
+    let editRemovedBonus = 0;
+    function onEditFixedToggle(checked) {
+      toggleEditFixedPay(checked);
+      const input = document.getElementById("edit-extra");
+      const extra = Number(input.value) || 0;
+      if (checked) {
+        const entry = currentEditEntry || {};
+        const bonus = (entry.type !== "TRASFERTA" && !entry.isFixedRate)
+          ? getWeekendBonusDetails(new Date(String(entry.date || "").slice(0, 10) + "T12:00:00"), "CASA") : null;
+        editRemovedBonus = (bonus && bonus.isApplicable && extra >= bonus.diff) ? bonus.diff : 0;
+        if (editRemovedBonus > 0) input.value = String(Math.round((extra - editRemovedBonus) * 100) / 100);
+      } else if (editRemovedBonus > 0) {
+        input.value = String(Math.round((extra + editRemovedBonus) * 100) / 100);
+        editRemovedBonus = 0;
+      }
     }
 
     function toggleEditFixedPay(checked) {
@@ -6656,9 +6828,9 @@ function openModal(id) {
         item.style.borderRadius = "10px";
 
         const rowTotal = (e.total !== undefined && e.total !== null) ? e.total : (e.dayPay || 0);
-        const displayTotal = rowTotal > 0 ? (rowTotal + ' €') : (e.dayPay > 0 ? e.dayPay + ' €' : '—');
+        const displayTotal = rowTotal > 0 ? formatEuroAmount(rowTotal) : (e.dayPay > 0 ? formatEuroAmount(e.dayPay) : '—');
         const fixedBadge = e.isFixedRate ? `<span style="font-size:9.5px;padding:2px 5px;border-radius:4px;background:rgba(56,189,248,0.15);color:var(--accent);font-weight:700;">FISSA</span>` : '';
-        const extraBadge = (e.extra && Number(e.extra) > 0) ? `<span style="font-size:9.5px;padding:2px 5px;border-radius:4px;background:rgba(16,185,129,0.15);color:var(--success);font-weight:700;">+${e.extra}€</span>` : '';
+        const extraBadge = (e.extra && Number(e.extra) > 0) ? `<span style="font-size:9.5px;padding:2px 5px;border-radius:4px;background:rgba(16,185,129,0.15);color:var(--success);font-weight:700;">+${formatEuroAmount(e.extra)}</span>` : '';
 
         item.innerHTML = `
           <div style="display:flex;align-items:center;gap:10px;min-width:0;">
@@ -6704,6 +6876,9 @@ function openModal(id) {
 
       const eType = (entry.type === "TRASFERTA") ? "TRASFERTA" : "CASA";
       setEditType(eType);
+
+      renderEditJobSelect(entry);
+      editRemovedBonus = 0;
 
       const isFixed = Boolean(entry.isFixedRate);
       document.getElementById("edit-is-fixed").checked = isFixed;
@@ -6796,7 +6971,7 @@ function openModal(id) {
         });
 
         if (res.success) {
-          applySavedMonth(res, appState.selectedDate);
+          applySavedMonth(res, new Date(String(currentEditEntry.date).slice(0, 10) + "T12:00:00"));
           setRefreshButtonState("success");
           showToast(res.message || (isConn ? "✂️ Evento separato con successo!" : "🔗 Evento unito a quello di ieri!"));
           if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
@@ -6808,6 +6983,16 @@ function openModal(id) {
         setRefreshButtonState("idle");
         alert("Errore: " + e.message);
       }
+    }
+
+    // Giornata di un altro mese: i dati salvati di quel mese non valgono più
+    function forgetEditedMonth() {
+      const d = new Date(String(currentEditEntry?.date || "").slice(0, 10) + "T12:00:00");
+      const tgUser = getTelegramUser();
+      if (isNaN(d.getTime()) || isSameMonth(d, new Date()) || !tgUser || !tgUser.id) return;
+      const key = getMonthCacheKey(tgUser.id, d.getFullYear(), d.getMonth());
+      _memoryMonthCache.delete(key);
+      try { getAppStorage()?.removeItem(key); } catch (e) {}
     }
 
     async function confirmEditEntry() {
@@ -6849,12 +7034,16 @@ function openModal(id) {
         };
         if (isFixed) {
           payload.fixedPay = fixedPay || 0;
+          if (editRemovedBonus > 0) payload.bonusRemoved = "1";
         } else {
           payload.restoreFormula = "true";
         }
+        const chosenJob = document.getElementById("edit-job")?.value || "";
+        if (chosenJob && chosenJob !== String(currentEditEntry?.jobId || "").replace("#", "").trim()) payload.jobId = chosenJob;
 
         const res = await callApi("miniapp_update_entry", payload);
         if (res.success) {
+          forgetEditedMonth();
           applySavedMonth(res, new Date());
           setRefreshButtonState("success");
           showToast("💾 Modifiche salvate con successo!");
@@ -6885,6 +7074,7 @@ function openModal(id) {
           sheetName: sheetName
         });
         if (res.success) {
+          forgetEditedMonth();
           applySavedMonth(res, new Date());
           setRefreshButtonState("success");
           showToast("🗑️ Giornata eliminata!");
@@ -6968,6 +7158,8 @@ function openModal(id) {
           if (appState.user) appState.user.calendarSyncEnabled = res.calendarSyncEnabled;
           populateSettingsInputs();
           showToast(next ? "🟢 Sincronizzazione Calendar ATTIVATA!" : "🔴 Sincronizzazione Calendar DISATTIVATA");
+        } else {
+          alert(res.error || "Modifica non salvata. Riprova.");
         }
       } catch (e) {
         alert("Errore: " + e.message);
@@ -6985,6 +7177,8 @@ function openModal(id) {
         if (res.success) {
           if (appState.user) appState.user.calendarEmail = res.calendarEmail;
           showToast("📧 Email Google collegata con successo!");
+        } else {
+          alert(res.error || "Collegamento non riuscito. Riprova.");
         }
       } catch (e) {
         alert("Errore: " + e.message);
@@ -7061,16 +7255,27 @@ function openModal(id) {
       const loadingEl = document.getElementById("vr-uncompiled-loading");
       const containerEl = document.getElementById("vr-uncompiled-container");
       const emptyEl = document.getElementById("vr-empty-state");
+      const errorEl = document.getElementById("vr-error-state");
+      const showError = text => {
+        if (loadingEl) loadingEl.style.display = "none";
+        document.getElementById("vr-error-text").textContent = text;
+        errorEl.style.display = "block";
+      };
 
       if (loadingEl) loadingEl.style.display = "block";
       if (containerEl) containerEl.style.display = "none";
       if (emptyEl) emptyEl.style.display = "none";
+      errorEl.style.display = "none";
 
       try {
         const res = await callApi("miniapp_get_uncompiled_jobs");
+        if (!res || !res.success) {
+          showError((res && res.error) || "Videorent non risponde. Riprova tra poco.");
+          return;
+        }
         if (loadingEl) loadingEl.style.display = "none";
 
-        if (res.success && res.uncompiled && res.uncompiled.length > 0) {
+        if (res.uncompiled && res.uncompiled.length > 0) {
           vrUncompiledJobs = res.uncompiled;
           renderVrUncompiledList();
           if (containerEl) containerEl.style.display = "block";
@@ -7078,8 +7283,7 @@ function openModal(id) {
           if (emptyEl) emptyEl.style.display = "block";
         }
       } catch (e) {
-        if (loadingEl) loadingEl.style.display = "none";
-        if (emptyEl) emptyEl.style.display = "block";
+        showError(LOAD_ERROR_TEXT);
       }
     }
 
@@ -7107,7 +7311,7 @@ function openModal(id) {
               <input type="checkbox" class="vr-job-check" data-job-id="${j.jobId}" checked onchange="updateVrSelectedCount()">
               <div>
                 <div style="font-weight:700;font-size:14px;color:var(--text);">
-                  #${j.jobId} <span style="font-size:12px;color:var(--accent);font-weight:600;">• ${j.vrTitle || j.fullHeading || ''}</span>
+                  #${j.jobId} <span style="font-size:12px;color:var(--accent);font-weight:600;">• ${escapeHtml(j.vrTitle || j.fullHeading || '')}</span>
                 </div>
                 <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">
                   📅 ${datesSummary}
@@ -7168,7 +7372,7 @@ function openModal(id) {
       try {
         const res = await callApi("miniapp_compile_vr_all", { jobId: String(jobId) });
         if (res.success) {
-          showToast(`⚡ Lavoro #${jobId} compilato con successo!`);
+          showToast(res.compiledCount > 0 ? `⚡ Lavoro #${jobId} compilato con successo!` : res.message);
         } else {
           alert("Errore: " + (res.error || "Operazione non riuscita"));
         }
@@ -7367,6 +7571,12 @@ function openModal(id) {
       }
     }
 
+    // Straordinario: zero è valido, 30 € vale solo se il campo è vuoto
+    function overtimeFromInput(id) {
+      const v = document.getElementById(id).value;
+      return (v === "" || isNaN(Number(v))) ? 30 : Number(v);
+    }
+
     // Wizard Submission
     async function submitWizard() {
       if (appState.isWizardTestMode) {
@@ -7388,13 +7598,13 @@ function openModal(id) {
         casaFullHours: Number(document.getElementById("wiz-casa-full-hours").value) || 9,
         casaShortHours: wizData.casaHasHalf ? (Number(document.getElementById("wiz-casa-short-hours").value) || 4) : 0,
         casaShortPay: wizData.casaHasHalf ? (Number(document.getElementById("wiz-casa-short-pay").value) || cBase) : cBase,
-        casaStraord: Number(document.getElementById("wiz-casa-straord").value) || 30,
+        casaStraord: overtimeFromInput("wiz-casa-straord"),
 
         trasfBase: tBase,
         trasfFullHours: Number(document.getElementById("wiz-trasf-full-hours").value) || 9,
         trasfShortHours: wizData.trasfHasHalf ? (Number(document.getElementById("wiz-trasf-short-hours").value) || 4) : 0,
         trasfShortPay: wizData.trasfHasHalf ? (Number(document.getElementById("wiz-trasf-short-pay").value) || tBase) : tBase,
-        trasfStraord: Number(document.getElementById("wiz-trasf-straord").value) || 30,
+        trasfStraord: overtimeFromInput("wiz-trasf-straord"),
 
         weekendHolidayAsTrasferta: wizData.weekendRule || "ALL"
       };
@@ -7412,7 +7622,10 @@ function openModal(id) {
       try {
         const res = await callApi("miniapp_save_wizard", { wizard: JSON.stringify(wiz) });
         if (res.success) {
-          alert("🎉 Configurazione completata con successo!\n\nIl tuo profilo è ora attivo. Benvenuto a bordo!");
+          const warnings = res.warnings || [];
+          alert(warnings.length > 0
+            ? "✅ Il tuo profilo è attivo e le tariffe sono salvate.\n\n⚠️ Da completare nelle Impostazioni:\n• " + warnings.join("\n• ")
+            : "🎉 Configurazione completata con successo!\n\nIl tuo profilo è ora attivo. Benvenuto a bordo!");
           fetchDashboardData();
         } else {
           alert("Errore: " + res.error);
@@ -7471,7 +7684,7 @@ function openModal(id) {
           div.innerHTML = `
             <div style="flex:1;">
               <div style="font-weight:700;font-size:14px;color:var(--text);display:flex;align-items:center;gap:6px;">
-                ${u.name} <span style="font-size:11px;color:var(--text-muted);font-weight:400;">(@${u.username || '—'})</span>
+                ${escapeHtml(u.name)} <span style="font-size:11px;color:var(--text-muted);font-weight:400;">(@${escapeHtml(u.username || '—')})</span>
               </div>
               <div style="font-size:11px;color:${statusColor};font-weight:600;margin-top:2px;">
                 ${statusDesc}
@@ -7486,7 +7699,7 @@ function openModal(id) {
           container.appendChild(div);
         });
       } catch (e) {
-        container.innerHTML = "<div style='color:var(--danger);padding:10px;'>Errore: " + e.message + "</div>";
+        container.innerHTML = `<div style="color:var(--danger);padding:10px;">${LOAD_ERROR_TEXT}</div>`;
       }
     }
 
@@ -7504,7 +7717,9 @@ function openModal(id) {
       try {
         const res = await callApi("miniapp_admin_action", { subAction: "get_user_detail", targetUserId: targetUserId });
         if (!res.success) {
-          contentEl.innerHTML = `<div style="color:var(--danger);padding:16px;">${res.error || "Impossibile recuperare i dettagli"}</div>`;
+          titleEl.textContent = "Dati non disponibili";
+          subEl.textContent = "";
+          contentEl.innerHTML = `<div style="color:var(--danger);padding:16px;">${escapeHtml(res.error || "Impossibile recuperare i dettagli")}</div>`;
           return;
         }
 
@@ -7558,7 +7773,7 @@ function openModal(id) {
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
               <span style="font-size:12px;color:var(--text-muted);">Username:</span>
-              <span style="font-size:12px;color:var(--primary);">@${u.username || '—'}</span>
+              <span style="font-size:12px;color:var(--primary);">@${escapeHtml(u.username || '—')}</span>
             </div>
             ${u.createdAt ? `
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -7567,11 +7782,11 @@ function openModal(id) {
             </div>` : ''}
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
               <span style="font-size:12px;color:var(--text-muted);">Videorent Cloud:</span>
-              <span style="font-size:12px;font-weight:600;color:${u.vrUsername ? 'var(--success)' : 'var(--text-muted)'};">${u.vrUsername ? '🟢 Connesso (' + u.vrUsername + ')' : '⚪ Non collegato'}</span>
+              <span style="font-size:12px;font-weight:600;color:${u.vrUsername ? 'var(--success)' : 'var(--text-muted)'};">${u.vrUsername ? '🟢 Connesso (' + escapeHtml(u.vrUsername) + ')' : '⚪ Non collegato'}</span>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <span style="font-size:12px;color:var(--text-muted);">Google Calendar:</span>
-              <span style="font-size:12px;color:${u.calendarEmail ? 'var(--text)' : 'var(--text-muted)'};">${u.calendarEmail ? u.calendarEmail : 'Non collegato'}</span>
+              <span style="font-size:12px;color:${u.calendarEmail ? 'var(--text)' : 'var(--text-muted)'};">${u.calendarEmail ? escapeHtml(u.calendarEmail) : 'Non collegato'}</span>
             </div>
           </div>
 
@@ -7641,28 +7856,36 @@ function openModal(id) {
             
             ${isPending ? `
               <div class="btn-row" style="margin-bottom:8px;">
-                <button class="btn btn-success" style="flex:1;" onclick="adminApproveUser(${u.id}, '${u.name}')">✅ Approva Assegnando Foglio</button>
-                <button class="btn btn-danger" style="flex:1;" onclick="adminRejectUser(${u.id}, '${u.name}')">❌ Rifiuta</button>
+                <button class="btn btn-success" style="flex:1;" onclick="adminApproveUser(${Number(u.id)})">✅ Approva Assegnando Foglio</button>
+                <button class="btn btn-danger" style="flex:1;" onclick="adminRejectUser(${Number(u.id)})">❌ Rifiuta</button>
               </div>
             ` : ''}
 
             ${!isPending ? `
-              <button class="btn ${isSuspended ? 'btn-success' : 'btn-outline'}" style="width:100%;margin-bottom:8px;font-size:13px;" onclick="adminToggleSuspend(${u.id}, ${isSuspended}, '${u.name}')">
+              <button class="btn ${isSuspended ? 'btn-success' : 'btn-outline'}" style="width:100%;margin-bottom:8px;font-size:13px;" onclick="adminToggleSuspend(${Number(u.id)}, ${isSuspended})">
                 ${isSuspended ? '▶️ Riattiva Accesso Collega' : '⏸️ Sospendi Accesso Collega'}
               </button>
             ` : ''}
 
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
-              <button class="btn btn-outline" style="font-size:12px;padding:8px;" onclick="adminRestartWizard('${u.id}', '${u.name}')">🔄 Riavvia Wizard</button>
-              <button class="btn btn-outline" style="font-size:12px;padding:8px;" onclick="adminRegenKey('${u.id}', '${u.name}')">🔑 Rigenera Chiave</button>
+              <button class="btn btn-outline" style="font-size:12px;padding:8px;" onclick="adminRestartWizard(${Number(u.id)})">🔄 Riavvia Wizard</button>
+              <button class="btn btn-outline" style="font-size:12px;padding:8px;" onclick="adminRegenKey(${Number(u.id)})">🔑 Rigenera Chiave</button>
             </div>
 
-            <button class="btn btn-outline" style="width:100%;font-size:12px;padding:8px;" onclick="adminRenameUser('${u.id}', '${u.name}')">✏️ Rinomina Collega</button>
+            <button class="btn btn-outline" style="width:100%;font-size:12px;padding:8px;" onclick="adminRenameUser(${Number(u.id)})">✏️ Rinomina Collega</button>
           </div>
         `;
       } catch (err) {
-        contentEl.innerHTML = `<div style="color:var(--danger);padding:16px;">Errore: ${err.message}</div>`;
+        titleEl.textContent = "Dati non disponibili";
+        subEl.textContent = "";
+        contentEl.innerHTML = `<div style="color:var(--danger);padding:16px;">${LOAD_ERROR_TEXT}</div>`;
       }
+    }
+
+    // I nomi arrivano da Telegram: si leggono dall'elenco, mai dal codice dei pulsanti
+    function getAdminUserName(id) {
+      const u = (adminCachedUsers || []).find(x => Number(x.id) === Number(id));
+      return u ? (u.name || "") : "";
     }
 
     // Toggle Regola Festivi/Weekend per il collega
@@ -7684,7 +7907,8 @@ function openModal(id) {
     }
 
     // Rigenera Chiave Sync per il collega
-    async function adminRegenKey(targetUserId, name) {
+    async function adminRegenKey(targetUserId) {
+      const name = getAdminUserName(targetUserId);
       const ok = await askConfirmation(`Vuoi rigenerare la chiave Sync per ${name || targetUserId}?\n\nLa vecchia chiave verrà invalidata e l'estensione Tampermonkey dovrà essere ricaricata con la nuova chiave.`);
       if (!ok) return;
 
@@ -7705,7 +7929,8 @@ function openModal(id) {
     }
 
     // Riavvia Wizard Tariffe per il collega
-    async function adminRestartWizard(targetUserId, name) {
+    async function adminRestartWizard(targetUserId) {
+      const name = getAdminUserName(targetUserId);
       const ok = await askConfirmation(`Vuoi reimpostare lo stato del collega ${name || targetUserId} a 'In attesa tariffe'?\n\nAl suo prossimo accesso gli verrà riproposto il wizard iniziale delle tariffe.`);
       if (!ok) return;
 
@@ -7727,7 +7952,8 @@ function openModal(id) {
     }
 
     // Rinomina Collega
-    async function adminRenameUser(targetUserId, currentName) {
+    async function adminRenameUser(targetUserId) {
+      const currentName = getAdminUserName(targetUserId);
       const newName = window.prompt("Inserisci il nuovo nome per il collega:", currentName || "");
       if (!newName || newName.trim() === "" || newName === currentName) return;
 
@@ -7749,7 +7975,8 @@ function openModal(id) {
     }
 
     // Rifiuta Collega in attesa
-    async function adminRejectUser(targetUserId, name) {
+    async function adminRejectUser(targetUserId) {
+      const name = getAdminUserName(targetUserId);
       const ok = await askConfirmation(`Sei sicuro di voler rifiutare la richiesta di accesso del collega ${name || targetUserId}?`);
       if (!ok) return;
 
@@ -7770,7 +7997,8 @@ function openModal(id) {
       }
     }
 
-    async function adminApproveUser(id, name) {
+    async function adminApproveUser(id) {
+      const name = getAdminUserName(id);
       const ok = await askConfirmation(`Confermi l'approvazione del nuovo collega ${name || id}?\n\nVerrà creato il suo foglio Google personale dedicato.`);
       if (!ok) return;
 
@@ -7787,7 +8015,8 @@ function openModal(id) {
       }
     }
 
-    async function adminToggleSuspend(id, isSuspended, name) {
+    async function adminToggleSuspend(id, isSuspended) {
+      const name = getAdminUserName(id);
       const ok = await askConfirmation(isSuspended 
         ? `Vuoi riattivare l'accesso per il collega ${name || id}?` 
         : `⚠️ Sei sicuro di voler sospendere l'accesso per il collega ${name || id}?\n\nNon potrà più accedere al bot o registrare turni finché non verrà riattivato.`);
@@ -7795,7 +8024,11 @@ function openModal(id) {
 
       showLoader(isSuspended ? "Riattivazione collega..." : "Sospensione collega...");
       try {
-        await callApi("miniapp_admin_action", { subAction: "toggle_suspend", targetUserId: id });
+        const res = await callApi("miniapp_admin_action", { subAction: "toggle_suspend", targetUserId: id });
+        if (!res.success) {
+          alert(res.error || "Operazione non riuscita");
+          return;
+        }
         fetchAdminUsers();
         openAdminUserDetail(id);
         showToast(isSuspended ? "✅ Collega riattivato" : "⏸️ Collega sospeso");
@@ -7859,7 +8092,8 @@ function openModal(id) {
       const seenIds = new Set();
       [...(rawUpcoming || []), ...(rawPast || [])].forEach(ev => {
         if (!ev || !ev.id) return;
-        const cleanId = String(ev.id).replace("#", "").trim();
+        // Un lavoro con più date separate compare una volta per ogni data
+        const cleanId = String(ev.id).replace("#", "").trim() + "|" + (ev.start || "") + "|" + (ev.end || "");
         if (!seenIds.has(cleanId)) {
           seenIds.add(cleanId);
           allEvents.push(ev);
@@ -8149,7 +8383,9 @@ function openModal(id) {
             }
           }
 
-          const matchByDate = allEvs.find(ev => {
+          const isRegistered = ev => (appState.entries || []).some(en => en && String(en.date || "").slice(0, 10) === shiftIso &&
+            String(en.jobId || "").replace("#", "").trim() === String(ev.id).replace("#", "").trim());
+          const dayMatches = allEvs.filter(ev => {
             if (!ev || !ev.start) return false;
             const sDate = parseEventDateSafe(ev.start, false);
             let eDate = ev.end ? parseEventDateSafe(ev.end, true) : null;
@@ -8161,6 +8397,8 @@ function openModal(id) {
             const eMs = new Date(eDate.getFullYear(), eDate.getMonth(), eDate.getDate(), 23, 59, 59, 999).getTime();
             return (targetDayStartMs >= sMs && targetDayStartMs <= eMs) || (shiftDayStartMs >= sMs && shiftDayStartMs <= eMs);
           });
+          // Con più lavori oggi mostra il primo non ancora registrato
+          const matchByDate = dayMatches.find(ev => !isRegistered(ev)) || dayMatches[0];
           if (matchByDate) return matchByDate;
         }
 
@@ -8517,7 +8755,7 @@ function openModal(id) {
         const dateFormatted = formatEventDates(ev.start, ev.end);
         const loc = [ev.venue, ev.city].filter(Boolean).join(" — ") || ev.fullLocation || "Luogo da definire";
         const cleanCrew = formatCrewList(ev.crew, appState.user);
-        const crewHtml = (cleanCrew.length > 0) ? `<div style="font-size:11px;color:var(--accent);margin-top:4px;display:flex;align-items:center;gap:4px;"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>${cleanCrew.join(", ")}</div>` : "";
+        const crewHtml = (cleanCrew.length > 0) ? `<div style="font-size:11px;color:var(--accent);margin-top:4px;display:flex;align-items:center;gap:4px;"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>${escapeHtml(cleanCrew.join(", "))}</div>` : "";
 
         let statusBadgeHtml = "";
         if (isRejected) {
@@ -8529,7 +8767,7 @@ function openModal(id) {
         }
 
         html += `
-          <div class="card" style="cursor:pointer;margin-bottom:10px;" onclick="openEventDetail('${ev.id}')">
+          <div class="card" style="cursor:pointer;margin-bottom:10px;" onclick="openEventDetail('${ev.id}', '${String(ev.start || "").replace(/[^\dTZ:/ .+-]/g, "")}')">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <span class="status-badge" style="background:rgba(14,165,233,0.15);color:var(--accent);font-weight:700;">#${ev.id}</span>
@@ -8567,7 +8805,7 @@ function openModal(id) {
       container.innerHTML = html;
     }
 
-    async function openEventDetail(eventId) {
+    async function openEventDetail(eventId, startStr) {
       const cleanTargetId = String(eventId || "").replace("#", "").trim();
       if (!cleanTargetId) {
         showToast("⚠️ Scheda lavoro non trovata a gestionale");
@@ -8576,7 +8814,8 @@ function openModal(id) {
 
       ensureVrEventsLoaded();
       let all = [...vrEventsState.upcoming, ...vrEventsState.past];
-      let ev = all.find(e => String(e.id).replace("#", "").trim() === cleanTargetId);
+      const sameJob = all.filter(e => String(e.id).replace("#", "").trim() === cleanTargetId);
+      let ev = sameJob.find(e => startStr && e.start === startStr) || sameJob[0];
 
       if (!ev) {
         showLoader("Caricamento scheda...");
@@ -9151,7 +9390,7 @@ function openModal(id) {
         html += `
           <div style="background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:6px;">
             <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--text-muted);margin-bottom:4px;">
-              <span><strong>${escapeHtml(n.author || 'Tecnico')}</strong> • ${n.created_at || ''}</span>
+              <span><strong>${escapeHtml(n.author || 'Tecnico')}</strong> • ${escapeHtml(n.created_at || '')}</span>
               ${isMine ? `<button class="icon-btn" style="width:22px;height:22px;font-size:11px;color:var(--danger);" onclick="deleteTechNote(${n.id})" title="Elimina nota">🗑️</button>` : ''}
             </div>
             <div style="font-size:12px;color:var(--text);line-height:1.4;white-space:pre-wrap;">${escapeHtml(n.note || '')}</div>
@@ -9310,7 +9549,7 @@ function openModal(id) {
               </div>
             </div>
             <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
-              <a href="${downloadUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-outline" style="padding:4px 8px;font-size:11px;display:flex;align-items:center;gap:4px;text-decoration:none;" title="Apri / Scarica">
+              <a href="${/^https:/i.test(downloadUrl) ? escapeHtml(downloadUrl) : '#'}" target="_blank" rel="noopener noreferrer" class="btn btn-outline" style="padding:4px 8px;font-size:11px;display:flex;align-items:center;gap:4px;text-decoration:none;" title="Apri / Scarica">
                 <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                 <span>Apri</span>
               </a>
@@ -9498,7 +9737,7 @@ function openModal(id) {
 
     async function confirmPresenceDirect(eventId) {
       const ok = await askConfirmation(`Vuoi confermare la tua presenza su Videorent per il lavoro #${eventId}?`);
-      if (!ok) return;
+      if (!ok) return false;
 
       showLoader("Conferma presenza...");
       try {
@@ -9506,17 +9745,18 @@ function openModal(id) {
         hideLoader();
         if (res && res.success) {
           showToast("✅ Presenza confermata su Videorent!");
-          const ev = [...vrEventsState.upcoming, ...vrEventsState.past].find(e => String(e.id) === String(eventId));
-          if (ev) {
+          // La conferma vale per tutte le date del lavoro
+          [...vrEventsState.upcoming, ...vrEventsState.past].filter(e => String(e.id) === String(eventId)).forEach(ev => {
             ev.presenza_confirmed = 1;
             ev.isTechnicianConfirmed = true;
-          }
+          });
           // Salva lo stato confermato anche nella cache locale persistente
           writeEventsLocalCache(getEventsCacheKey("events"), {
             upcoming: vrEventsState.upcoming,
             past: vrEventsState.past
           });
           renderEventsList();
+          return true;
         } else {
           alert("Errore conferma presenza: " + (res?.error || "Operazione non riuscita"));
         }
@@ -9524,11 +9764,16 @@ function openModal(id) {
         hideLoader();
         alert("Errore: " + (e.message || String(e)));
       }
+      return false;
     }
 
     async function confirmPresenceFromModal() {
-      if (!vrEventsState.currentEventDetail) return;
-      await confirmPresenceDirect(vrEventsState.currentEventDetail.id);
+      const detail = vrEventsState.currentEventDetail;
+      if (!detail) return;
+      if (!await confirmPresenceDirect(detail.id)) return;
+      detail.presenza_confirmed = 1;
+      detail.isTechnicianConfirmed = true;
+      if (vrEventsState.currentEventDetail !== detail) return; // Nel frattempo è stato aperto un altro lavoro
       const presCard = document.getElementById("ev-presence-action-card");
       if (presCard) presCard.style.display = "none";
       const statusBadge = document.getElementById("ev-detail-status-badge");
@@ -9679,7 +9924,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=73").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=77").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
