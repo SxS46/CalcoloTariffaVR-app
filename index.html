@@ -2491,6 +2491,18 @@
     </div>
   </div>
 
+  <!-- MODAL: SCEGLI IL LAVORO (più lavori nello stesso giorno) -->
+  <div id="modal-choose-job" class="modal-overlay">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div class="modal-title">Per quale lavoro?</div>
+        <button class="close-btn" onclick="closeModal('modal-choose-job')">✕</button>
+      </div>
+      <p style="font-size:13px;color:var(--text-muted);margin-bottom:12px;">Quel giorno hai più lavori in programma.</p>
+      <div id="choose-job-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
+  </div>
+
   <!-- MODAL: CHIUDI TURNO -->
   <div id="modal-end-shift" class="modal-overlay">
     <div class="modal-sheet">
@@ -2703,6 +2715,12 @@
         <div style="font-size:12px;color:var(--text-color, #fff);margin-top:3px;line-height:1.4;" id="edit-holiday-desc">
           <b>Weekend:</b> tariffa Trasferta
         </div>
+      </div>
+
+      <!-- Lavoro (solo se quel giorno ce n'è più di uno) -->
+      <div class="form-group" id="edit-job-group" style="display:none;">
+        <label class="form-label">Lavoro</label>
+        <select id="edit-job" class="form-select"></select>
       </div>
 
       <!-- Orari Inizio e Fine -->
@@ -5942,6 +5960,7 @@ function openModal(id) {
     function closeModal(id) {
       const el = document.getElementById(id);
       if (el) el.classList.remove("open");
+      if (id === "modal-choose-job") settleJobChoice(null);
       if (id === "modal-pdf-preview") {
         const iframe = document.getElementById("pdf-preview-frame");
         if (iframe) iframe.srcdoc = "";
@@ -6172,6 +6191,74 @@ function openModal(id) {
       openModal("modal-start-shift");
     }
 
+    // =========================================================================
+    // PIÙ LAVORI NELLO STESSO GIORNO
+    // =========================================================================
+    // Lavori in programma in una data. Un turno notturno conta solo nel giorno in cui inizia.
+    function getVrJobsOnDate(iso) {
+      const jobs = [];
+      [...(vrEventsState.upcoming || []), ...(vrEventsState.past || [])].forEach(ev => {
+        if (!ev || !ev.id || !ev.start) return;
+        const sDate = parseEventDateSafe(ev.start, false);
+        const eDate = (ev.end && parseEventDateSafe(ev.end, true)) || sDate;
+        if (!sDate) return;
+        const sIso = Utilities_formatDateOnly(sDate);
+        let eIso = Utilities_formatDateOnly(eDate);
+        const nextIso = Utilities_formatDateOnly(new Date(sDate.getFullYear(), sDate.getMonth(), sDate.getDate() + 1));
+        if (eIso === nextIso && eDate - sDate <= 18 * 3600000) eIso = sIso;
+        const id = String(ev.id).replace("#", "").trim();
+        if (iso >= sIso && iso <= eIso && !jobs.some(j => j.id === id)) jobs.push({ id: id, title: getEventCleanTitle(ev) });
+      });
+      return jobs;
+    }
+
+    function getSingleJobHint(iso) {
+      try {
+        const jobs = getVrJobsOnDate(iso);
+        return jobs.length === 1 ? "#" + jobs[0].id : "";
+      } catch (e) { return ""; }
+    }
+
+    let _jobChoiceResolve = null;
+    function settleJobChoice(value) {
+      const resolve = _jobChoiceResolve;
+      _jobChoiceResolve = null;
+      if (resolve) resolve(value);
+    }
+
+    function askJobChoice(choices) {
+      settleJobChoice(null);
+      const list = document.getElementById("choose-job-list");
+      list.textContent = "";
+      const addButton = (label, value) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-outline";
+        btn.style.cssText = "width:100%;text-align:left;justify-content:flex-start;";
+        btn.textContent = label;
+        btn.addEventListener("click", () => {
+          settleJobChoice(value);
+          closeModal("modal-choose-job");
+        });
+        list.appendChild(btn);
+      };
+      choices.forEach(c => addButton(["#" + c.id, c.start, c.title].filter(Boolean).join(" • "), String(c.id)));
+      addButton("Nessuno di questi", "NONE");
+      return new Promise(resolve => {
+        _jobChoiceResolve = resolve;
+        openModal("modal-choose-job");
+      });
+    }
+
+    // Salva una giornata: se quel giorno ci sono più lavori chiede quale. Chiudendo la scelta non salva nulla.
+    async function callApiWithJobChoice(action, payload) {
+      const res = await callApi(action, Object.assign({ canChooseJob: "1" }, payload));
+      if (!res || !Array.isArray(res.jobChoices)) return res;
+      const jobId = await askJobChoice(res.jobChoices);
+      if (jobId === null) return { success: false, cancelled: true };
+      return await callApi(action, Object.assign({}, payload, { jobId: jobId }));
+    }
+
     let isShiftActionInProgress = false;
 
     async function confirmStartShift() {
@@ -6182,22 +6269,8 @@ function openModal(id) {
 
       closeModal("modal-start-shift");
 
-      // Rilevamento automatico commessa odierna da elenco eventi Videorent
-      let todayJobId = "";
-      try {
-        const now = new Date();
-        const todayIso = Utilities_formatDateOnly(now);
-        const allEvs = [...(vrEventsState.upcoming || []), ...(vrEventsState.past || [])];
-        const matchEv = allEvs.find(ev => {
-          if (!ev || !ev.start) return false;
-          const sIso = String(ev.start).split("T")[0].split(" ")[0];
-          const eIso = ev.end ? String(ev.end).split("T")[0].split(" ")[0] : sIso;
-          return todayIso >= sIso && todayIso <= eIso;
-        });
-        if (matchEv && matchEv.id) {
-          todayJobId = "#" + String(matchEv.id).replace("#", "").trim();
-        }
-      } catch(eEv) {}
+      // Lavoro di oggi, solo se è uno solo
+      const todayJobId = getSingleJobHint(Utilities_formatDateOnly(new Date()));
 
       // Optimistic UI: aggiorna subito la schermata e salva in background
       const prevShiftBackup = appState.activeShift ? JSON.parse(JSON.stringify(appState.activeShift)) : null;
@@ -6227,7 +6300,7 @@ function openModal(id) {
       }
 
       try {
-        const res = await callApi("miniapp_start_shift", { type: type, start: start, jobId: todayJobId });
+        const res = await callApiWithJobChoice("miniapp_start_shift", { type: type, start: start, jobHint: todayJobId });
         if (res.success) {
           appState.activeShift = res.activeShift;
           renderActiveShift();
@@ -6253,7 +6326,7 @@ function openModal(id) {
             }
           }
           setRefreshButtonState("idle");
-          alert("Errore: " + res.error);
+          if (!res.cancelled) alert("Errore: " + res.error);
         }
       } catch (e) {
         appState.activeShift = prevShiftBackup;
@@ -6344,27 +6417,13 @@ function openModal(id) {
       renderDashboardMonthPreview();
       updateTodayEventQuickButton();
 
-      // Rilevamento commessa odierna se non presente nello stato
-      let endJobId = shiftBackup?.jobId || "";
-      if (!endJobId) {
-        try {
-          const sDateObj = shiftBackup?.dateObj ? new Date(shiftBackup.dateObj) : new Date();
-          const targetIso = Utilities_formatDateOnly(sDateObj);
-          const allEvs = [...(vrEventsState.upcoming || []), ...(vrEventsState.past || [])];
-          const matchEv = allEvs.find(ev => {
-            if (!ev || !ev.start) return false;
-            const sIso = String(ev.start).split("T")[0].split(" ")[0];
-            const eIso = ev.end ? String(ev.end).split("T")[0].split(" ")[0] : sIso;
-            return targetIso >= sIso && targetIso <= eIso;
-          });
-          if (matchEv && matchEv.id) {
-            endJobId = "#" + String(matchEv.id).replace("#", "").trim();
-          }
-        } catch(eEv) {}
-      }
+      // Lavoro scelto all'apertura, altrimenti quello del giorno se è uno solo
+      const shiftDay = shiftBackup?.dateObj ? new Date(shiftBackup.dateObj) : new Date();
+      const endPayload = { end: end, extra: extra, jobHint: getSingleJobHint(Utilities_formatDateOnly(shiftDay)) };
+      if (shiftBackup?.jobId) endPayload.jobId = shiftBackup.jobId;
 
       try {
-        const res = await callApi("miniapp_end_shift", { end: end, extra: extra, jobId: endJobId });
+        const res = await callApiWithJobChoice("miniapp_end_shift", endPayload);
 
         if (res.success && res.shiftSummary) {
           appState.activeShift = null;
@@ -6458,7 +6517,7 @@ function openModal(id) {
           renderDashboardMonthPreview();
           updateTodayEventQuickButton();
           setRefreshButtonState("idle");
-          alert("Impossibile salvare il turno: " + (res.error || res.message || "Riprova tra poco"));
+          if (!res.cancelled) alert("Impossibile salvare il turno: " + (res.error || res.message || "Riprova tra poco"));
         }
       } catch (e) {
         appState.activeShift = shiftBackup;
@@ -6644,14 +6703,14 @@ function openModal(id) {
           payload.fixedPay = fixedPay || 0;
         }
 
-        const res = await callApi("miniapp_add_manual_entry", payload);
+        const res = await callApiWithJobChoice("miniapp_add_manual_entry", payload);
         if (res.success) {
           applySavedMonth(res, new Date(date + "T12:00:00"));
           setRefreshButtonState("success");
           showToast("💾 Giornata aggiunta con successo!");
         } else {
           setRefreshButtonState("idle");
-          alert("Errore: " + res.error);
+          if (!res.cancelled) alert("Errore: " + res.error);
         }
       } catch (e) {
         setRefreshButtonState("idle");
@@ -6661,6 +6720,26 @@ function openModal(id) {
 
     // Edit / Delete Entry (Parità Completa col Bot)
     let currentEditType = "CASA";
+
+    // Con più lavori nello stesso giorno si può correggere a quale appartiene la giornata
+    function renderEditJobSelect(entry) {
+      const group = document.getElementById("edit-job-group");
+      const select = document.getElementById("edit-job");
+      if (!group || !select) return;
+      const current = String(entry.jobId || "").replace("#", "").trim();
+      let jobs = [];
+      try {
+        ensureVrEventsLoaded();
+        jobs = getVrJobsOnDate(String(entry.date || "").slice(0, 10));
+      } catch (e) {}
+      const canChoose = jobs.length > 1;
+      if (current && !jobs.some(j => j.id === current)) jobs.unshift({ id: current, title: "" });
+      select.textContent = "";
+      if (!current) select.add(new Option("Da scegliere", ""));
+      jobs.forEach(j => select.add(new Option(["#" + j.id, j.title].filter(Boolean).join(" • "), j.id)));
+      select.value = current;
+      group.style.display = canChoose ? "block" : "none";
+    }
 
     function updateEditWeekendAlert() {
       const alertEl = document.getElementById("edit-modal-weekend-alert");
@@ -6779,6 +6858,8 @@ function openModal(id) {
 
       const eType = (entry.type === "TRASFERTA") ? "TRASFERTA" : "CASA";
       setEditType(eType);
+
+      renderEditJobSelect(entry);
 
       const isFixed = Boolean(entry.isFixedRate);
       document.getElementById("edit-is-fixed").checked = isFixed;
@@ -6937,6 +7018,8 @@ function openModal(id) {
         } else {
           payload.restoreFormula = "true";
         }
+        const chosenJob = document.getElementById("edit-job")?.value || "";
+        if (chosenJob && chosenJob !== String(currentEditEntry?.jobId || "").replace("#", "").trim()) payload.jobId = chosenJob;
 
         const res = await callApi("miniapp_update_entry", payload);
         if (res.success) {
@@ -8276,7 +8359,9 @@ function openModal(id) {
             }
           }
 
-          const matchByDate = allEvs.find(ev => {
+          const isRegistered = ev => (appState.entries || []).some(en => en && String(en.date || "").slice(0, 10) === shiftIso &&
+            String(en.jobId || "").replace("#", "").trim() === String(ev.id).replace("#", "").trim());
+          const dayMatches = allEvs.filter(ev => {
             if (!ev || !ev.start) return false;
             const sDate = parseEventDateSafe(ev.start, false);
             let eDate = ev.end ? parseEventDateSafe(ev.end, true) : null;
@@ -8288,6 +8373,8 @@ function openModal(id) {
             const eMs = new Date(eDate.getFullYear(), eDate.getMonth(), eDate.getDate(), 23, 59, 59, 999).getTime();
             return (targetDayStartMs >= sMs && targetDayStartMs <= eMs) || (shiftDayStartMs >= sMs && shiftDayStartMs <= eMs);
           });
+          // Con più lavori oggi mostra il primo non ancora registrato
+          const matchByDate = dayMatches.find(ev => !isRegistered(ev)) || dayMatches[0];
           if (matchByDate) return matchByDate;
         }
 
