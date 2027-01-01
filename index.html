@@ -3592,7 +3592,7 @@
     }
 
     // Avvio non riuscito: messaggio a tutto schermo con pulsante per riprovare
-    function showBootMessage(text) {
+    function showBootMessage(text, btnText = "Riprova", onBtnClick = () => fetchDashboardData()) {
       showLoader(text);
       const spinner = document.querySelector("#loader .spinner");
       if (spinner) spinner.style.display = "none";
@@ -3601,8 +3601,8 @@
       const btn = document.createElement("button");
       btn.className = "btn btn-primary btn-sm";
       btn.style.cssText = "margin:16px auto 0;display:flex;";
-      btn.textContent = "Riprova";
-      btn.onclick = () => fetchDashboardData();
+      btn.textContent = btnText;
+      btn.onclick = onBtnClick;
       msgEl.appendChild(btn);
     }
 
@@ -3726,6 +3726,14 @@
       try {
         const data = await callApi("miniapp_init", forceRefresh ? { force: "1" } : {});
         if (seq !== _dashboardSeq) return; // Superato da un aggiornamento più recente
+
+        // Accesso non verificabile o scaduto: riprovare non serve, l'app va riaperta da Telegram
+        if (data && data.sessionExpired) {
+          keepLoader = true;
+          setRefreshButtonState("idle");
+          showBootMessage(data.error, "Chiudi", () => tg?.close?.());
+          return;
+        }
 
         if (!data || !data.success) {
           handleLoadFailure();
@@ -6985,6 +6993,8 @@ function openModal(id) {
         if (res.success) {
           if (appState.user) appState.user.calendarEmail = res.calendarEmail;
           showToast("📧 Email Google collegata con successo!");
+        } else {
+          alert(res.error || "Collegamento non riuscito. Riprova.");
         }
       } catch (e) {
         alert("Errore: " + e.message);
@@ -7107,7 +7117,7 @@ function openModal(id) {
               <input type="checkbox" class="vr-job-check" data-job-id="${j.jobId}" checked onchange="updateVrSelectedCount()">
               <div>
                 <div style="font-weight:700;font-size:14px;color:var(--text);">
-                  #${j.jobId} <span style="font-size:12px;color:var(--accent);font-weight:600;">• ${j.vrTitle || j.fullHeading || ''}</span>
+                  #${j.jobId} <span style="font-size:12px;color:var(--accent);font-weight:600;">• ${escapeHtml(j.vrTitle || j.fullHeading || '')}</span>
                 </div>
                 <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">
                   📅 ${datesSummary}
@@ -7471,7 +7481,7 @@ function openModal(id) {
           div.innerHTML = `
             <div style="flex:1;">
               <div style="font-weight:700;font-size:14px;color:var(--text);display:flex;align-items:center;gap:6px;">
-                ${u.name} <span style="font-size:11px;color:var(--text-muted);font-weight:400;">(@${u.username || '—'})</span>
+                ${escapeHtml(u.name)} <span style="font-size:11px;color:var(--text-muted);font-weight:400;">(@${escapeHtml(u.username || '—')})</span>
               </div>
               <div style="font-size:11px;color:${statusColor};font-weight:600;margin-top:2px;">
                 ${statusDesc}
@@ -7504,7 +7514,7 @@ function openModal(id) {
       try {
         const res = await callApi("miniapp_admin_action", { subAction: "get_user_detail", targetUserId: targetUserId });
         if (!res.success) {
-          contentEl.innerHTML = `<div style="color:var(--danger);padding:16px;">${res.error || "Impossibile recuperare i dettagli"}</div>`;
+          contentEl.innerHTML = `<div style="color:var(--danger);padding:16px;">${escapeHtml(res.error || "Impossibile recuperare i dettagli")}</div>`;
           return;
         }
 
@@ -7558,7 +7568,7 @@ function openModal(id) {
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
               <span style="font-size:12px;color:var(--text-muted);">Username:</span>
-              <span style="font-size:12px;color:var(--primary);">@${u.username || '—'}</span>
+              <span style="font-size:12px;color:var(--primary);">@${escapeHtml(u.username || '—')}</span>
             </div>
             ${u.createdAt ? `
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -7567,11 +7577,11 @@ function openModal(id) {
             </div>` : ''}
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
               <span style="font-size:12px;color:var(--text-muted);">Videorent Cloud:</span>
-              <span style="font-size:12px;font-weight:600;color:${u.vrUsername ? 'var(--success)' : 'var(--text-muted)'};">${u.vrUsername ? '🟢 Connesso (' + u.vrUsername + ')' : '⚪ Non collegato'}</span>
+              <span style="font-size:12px;font-weight:600;color:${u.vrUsername ? 'var(--success)' : 'var(--text-muted)'};">${u.vrUsername ? '🟢 Connesso (' + escapeHtml(u.vrUsername) + ')' : '⚪ Non collegato'}</span>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <span style="font-size:12px;color:var(--text-muted);">Google Calendar:</span>
-              <span style="font-size:12px;color:${u.calendarEmail ? 'var(--text)' : 'var(--text-muted)'};">${u.calendarEmail ? u.calendarEmail : 'Non collegato'}</span>
+              <span style="font-size:12px;color:${u.calendarEmail ? 'var(--text)' : 'var(--text-muted)'};">${u.calendarEmail ? escapeHtml(u.calendarEmail) : 'Non collegato'}</span>
             </div>
           </div>
 
@@ -7641,28 +7651,34 @@ function openModal(id) {
             
             ${isPending ? `
               <div class="btn-row" style="margin-bottom:8px;">
-                <button class="btn btn-success" style="flex:1;" onclick="adminApproveUser(${u.id}, '${u.name}')">✅ Approva Assegnando Foglio</button>
-                <button class="btn btn-danger" style="flex:1;" onclick="adminRejectUser(${u.id}, '${u.name}')">❌ Rifiuta</button>
+                <button class="btn btn-success" style="flex:1;" onclick="adminApproveUser(${Number(u.id)})">✅ Approva Assegnando Foglio</button>
+                <button class="btn btn-danger" style="flex:1;" onclick="adminRejectUser(${Number(u.id)})">❌ Rifiuta</button>
               </div>
             ` : ''}
 
             ${!isPending ? `
-              <button class="btn ${isSuspended ? 'btn-success' : 'btn-outline'}" style="width:100%;margin-bottom:8px;font-size:13px;" onclick="adminToggleSuspend(${u.id}, ${isSuspended}, '${u.name}')">
+              <button class="btn ${isSuspended ? 'btn-success' : 'btn-outline'}" style="width:100%;margin-bottom:8px;font-size:13px;" onclick="adminToggleSuspend(${Number(u.id)}, ${isSuspended})">
                 ${isSuspended ? '▶️ Riattiva Accesso Collega' : '⏸️ Sospendi Accesso Collega'}
               </button>
             ` : ''}
 
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
-              <button class="btn btn-outline" style="font-size:12px;padding:8px;" onclick="adminRestartWizard('${u.id}', '${u.name}')">🔄 Riavvia Wizard</button>
-              <button class="btn btn-outline" style="font-size:12px;padding:8px;" onclick="adminRegenKey('${u.id}', '${u.name}')">🔑 Rigenera Chiave</button>
+              <button class="btn btn-outline" style="font-size:12px;padding:8px;" onclick="adminRestartWizard(${Number(u.id)})">🔄 Riavvia Wizard</button>
+              <button class="btn btn-outline" style="font-size:12px;padding:8px;" onclick="adminRegenKey(${Number(u.id)})">🔑 Rigenera Chiave</button>
             </div>
 
-            <button class="btn btn-outline" style="width:100%;font-size:12px;padding:8px;" onclick="adminRenameUser('${u.id}', '${u.name}')">✏️ Rinomina Collega</button>
+            <button class="btn btn-outline" style="width:100%;font-size:12px;padding:8px;" onclick="adminRenameUser(${Number(u.id)})">✏️ Rinomina Collega</button>
           </div>
         `;
       } catch (err) {
-        contentEl.innerHTML = `<div style="color:var(--danger);padding:16px;">Errore: ${err.message}</div>`;
+        contentEl.innerHTML = `<div style="color:var(--danger);padding:16px;">Errore: ${escapeHtml(err.message)}</div>`;
       }
+    }
+
+    // I nomi arrivano da Telegram: si leggono dall'elenco, mai dal codice dei pulsanti
+    function getAdminUserName(id) {
+      const u = (adminCachedUsers || []).find(x => Number(x.id) === Number(id));
+      return u ? (u.name || "") : "";
     }
 
     // Toggle Regola Festivi/Weekend per il collega
@@ -7684,7 +7700,8 @@ function openModal(id) {
     }
 
     // Rigenera Chiave Sync per il collega
-    async function adminRegenKey(targetUserId, name) {
+    async function adminRegenKey(targetUserId) {
+      const name = getAdminUserName(targetUserId);
       const ok = await askConfirmation(`Vuoi rigenerare la chiave Sync per ${name || targetUserId}?\n\nLa vecchia chiave verrà invalidata e l'estensione Tampermonkey dovrà essere ricaricata con la nuova chiave.`);
       if (!ok) return;
 
@@ -7705,7 +7722,8 @@ function openModal(id) {
     }
 
     // Riavvia Wizard Tariffe per il collega
-    async function adminRestartWizard(targetUserId, name) {
+    async function adminRestartWizard(targetUserId) {
+      const name = getAdminUserName(targetUserId);
       const ok = await askConfirmation(`Vuoi reimpostare lo stato del collega ${name || targetUserId} a 'In attesa tariffe'?\n\nAl suo prossimo accesso gli verrà riproposto il wizard iniziale delle tariffe.`);
       if (!ok) return;
 
@@ -7727,7 +7745,8 @@ function openModal(id) {
     }
 
     // Rinomina Collega
-    async function adminRenameUser(targetUserId, currentName) {
+    async function adminRenameUser(targetUserId) {
+      const currentName = getAdminUserName(targetUserId);
       const newName = window.prompt("Inserisci il nuovo nome per il collega:", currentName || "");
       if (!newName || newName.trim() === "" || newName === currentName) return;
 
@@ -7749,7 +7768,8 @@ function openModal(id) {
     }
 
     // Rifiuta Collega in attesa
-    async function adminRejectUser(targetUserId, name) {
+    async function adminRejectUser(targetUserId) {
+      const name = getAdminUserName(targetUserId);
       const ok = await askConfirmation(`Sei sicuro di voler rifiutare la richiesta di accesso del collega ${name || targetUserId}?`);
       if (!ok) return;
 
@@ -7770,7 +7790,8 @@ function openModal(id) {
       }
     }
 
-    async function adminApproveUser(id, name) {
+    async function adminApproveUser(id) {
+      const name = getAdminUserName(id);
       const ok = await askConfirmation(`Confermi l'approvazione del nuovo collega ${name || id}?\n\nVerrà creato il suo foglio Google personale dedicato.`);
       if (!ok) return;
 
@@ -7787,7 +7808,8 @@ function openModal(id) {
       }
     }
 
-    async function adminToggleSuspend(id, isSuspended, name) {
+    async function adminToggleSuspend(id, isSuspended) {
+      const name = getAdminUserName(id);
       const ok = await askConfirmation(isSuspended 
         ? `Vuoi riattivare l'accesso per il collega ${name || id}?` 
         : `⚠️ Sei sicuro di voler sospendere l'accesso per il collega ${name || id}?\n\nNon potrà più accedere al bot o registrare turni finché non verrà riattivato.`);
@@ -7795,7 +7817,11 @@ function openModal(id) {
 
       showLoader(isSuspended ? "Riattivazione collega..." : "Sospensione collega...");
       try {
-        await callApi("miniapp_admin_action", { subAction: "toggle_suspend", targetUserId: id });
+        const res = await callApi("miniapp_admin_action", { subAction: "toggle_suspend", targetUserId: id });
+        if (!res.success) {
+          alert(res.error || "Operazione non riuscita");
+          return;
+        }
         fetchAdminUsers();
         openAdminUserDetail(id);
         showToast(isSuspended ? "✅ Collega riattivato" : "⏸️ Collega sospeso");
@@ -8517,7 +8543,7 @@ function openModal(id) {
         const dateFormatted = formatEventDates(ev.start, ev.end);
         const loc = [ev.venue, ev.city].filter(Boolean).join(" — ") || ev.fullLocation || "Luogo da definire";
         const cleanCrew = formatCrewList(ev.crew, appState.user);
-        const crewHtml = (cleanCrew.length > 0) ? `<div style="font-size:11px;color:var(--accent);margin-top:4px;display:flex;align-items:center;gap:4px;"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>${cleanCrew.join(", ")}</div>` : "";
+        const crewHtml = (cleanCrew.length > 0) ? `<div style="font-size:11px;color:var(--accent);margin-top:4px;display:flex;align-items:center;gap:4px;"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>${escapeHtml(cleanCrew.join(", "))}</div>` : "";
 
         let statusBadgeHtml = "";
         if (isRejected) {
@@ -9151,7 +9177,7 @@ function openModal(id) {
         html += `
           <div style="background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:6px;">
             <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--text-muted);margin-bottom:4px;">
-              <span><strong>${escapeHtml(n.author || 'Tecnico')}</strong> • ${n.created_at || ''}</span>
+              <span><strong>${escapeHtml(n.author || 'Tecnico')}</strong> • ${escapeHtml(n.created_at || '')}</span>
               ${isMine ? `<button class="icon-btn" style="width:22px;height:22px;font-size:11px;color:var(--danger);" onclick="deleteTechNote(${n.id})" title="Elimina nota">🗑️</button>` : ''}
             </div>
             <div style="font-size:12px;color:var(--text);line-height:1.4;white-space:pre-wrap;">${escapeHtml(n.note || '')}</div>
@@ -9310,7 +9336,7 @@ function openModal(id) {
               </div>
             </div>
             <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
-              <a href="${downloadUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-outline" style="padding:4px 8px;font-size:11px;display:flex;align-items:center;gap:4px;text-decoration:none;" title="Apri / Scarica">
+              <a href="${/^https:/i.test(downloadUrl) ? escapeHtml(downloadUrl) : '#'}" target="_blank" rel="noopener noreferrer" class="btn btn-outline" style="padding:4px 8px;font-size:11px;display:flex;align-items:center;gap:4px;text-decoration:none;" title="Apri / Scarica">
                 <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                 <span>Apri</span>
               </a>
@@ -9679,7 +9705,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=73").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=74").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
