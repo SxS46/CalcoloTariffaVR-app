@@ -2751,7 +2751,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
           <div style="font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px;"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>Tariffa Concordata / Forfait</div>
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;color:var(--text-muted);">
-            <input type="checkbox" id="edit-is-fixed" onchange="toggleEditFixedPay(this.checked)">
+            <input type="checkbox" id="edit-is-fixed" onchange="onEditFixedToggle(this.checked)">
             <span>Attiva</span>
           </label>
         </div>
@@ -6762,6 +6762,24 @@ function openModal(id) {
       updateEditModalRoundSuggestion();
     }
 
+    // Il compenso fisso comprende già la maggiorazione di weekend e festivi: negli extra restano solo quelli inseriti a mano
+    let editRemovedBonus = 0;
+    function onEditFixedToggle(checked) {
+      toggleEditFixedPay(checked);
+      const input = document.getElementById("edit-extra");
+      const extra = Number(input.value) || 0;
+      if (checked) {
+        const entry = currentEditEntry || {};
+        const bonus = (entry.type !== "TRASFERTA" && !entry.isFixedRate)
+          ? getWeekendBonusDetails(new Date(String(entry.date || "").slice(0, 10) + "T12:00:00"), "CASA") : null;
+        editRemovedBonus = (bonus && bonus.isApplicable && extra >= bonus.diff) ? bonus.diff : 0;
+        if (editRemovedBonus > 0) input.value = String(Math.round((extra - editRemovedBonus) * 100) / 100);
+      } else if (editRemovedBonus > 0) {
+        input.value = String(Math.round((extra + editRemovedBonus) * 100) / 100);
+        editRemovedBonus = 0;
+      }
+    }
+
     function toggleEditFixedPay(checked) {
       document.getElementById("edit-fixed-container").style.display = checked ? "block" : "none";
       document.getElementById("edit-auto-desc").style.display = checked ? "none" : "block";
@@ -6860,6 +6878,7 @@ function openModal(id) {
       setEditType(eType);
 
       renderEditJobSelect(entry);
+      editRemovedBonus = 0;
 
       const isFixed = Boolean(entry.isFixedRate);
       document.getElementById("edit-is-fixed").checked = isFixed;
@@ -7015,6 +7034,7 @@ function openModal(id) {
         };
         if (isFixed) {
           payload.fixedPay = fixedPay || 0;
+          if (editRemovedBonus > 0) payload.bonusRemoved = "1";
         } else {
           payload.restoreFormula = "true";
         }
