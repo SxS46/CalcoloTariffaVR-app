@@ -17,8 +17,12 @@
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#0b132b">
 
-  <!-- Telegram Web App SDK -->
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!-- Telegram Web App SDK: eseguito in fondo al body per non ritardare la schermata di avvio -->
+  <link rel="preload" href="https://telegram.org/js/telegram-web-app.js" as="script">
+  <script>
+    // Riferimento all'alert del browser, prima che venga ridefinito dall'app
+    window.nativeBrowserAlert = window.alert.bind(window);
+  </script>
 
   <style>
     @keyframes vrSpin { 100% { transform: rotate(360deg); } }
@@ -32,6 +36,19 @@
       animation: vrShimmer 1.4s ease-in-out infinite;
       border-radius: 8px;
     }
+    body.theme-light .skeleton-shimmer, [data-theme="light"] .skeleton-shimmer,
+    body.theme-light .is-skeleton .stat-value, [data-theme="light"] .is-skeleton .stat-value {
+      background-image: linear-gradient(90deg, rgba(15,23,42,0.06) 25%, rgba(15,23,42,0.14) 50%, rgba(15,23,42,0.06) 75%);
+    }
+    /* Valori nascosti finché non arrivano quelli corretti */
+    .is-skeleton { pointer-events: none; }
+    .is-skeleton .stat-value {
+      background-image: linear-gradient(90deg, rgba(255,255,255,0.05) 25%, rgba(255,255,255,0.13) 50%, rgba(255,255,255,0.05) 75%);
+      background-size: 200% 100%;
+      animation: vrShimmer 1.4s ease-in-out infinite;
+      border-radius: 8px;
+    }
+    .is-skeleton .stat-value, .is-skeleton .stat-value * { color: transparent !important; }
     .spin-icon { animation: vrSpin 0.9s linear infinite; display: inline-block; }
 
     :root {
@@ -277,6 +294,55 @@
     body.theme-light .shift-card.active, [data-theme="light"] .shift-card.active {
       background: linear-gradient(180deg, rgba(16, 185, 129, 0.06) 0%, #ffffff 100%);
       box-shadow: 0 4px 18px rgba(16, 185, 129, 0.16), 0 0 0 1px rgba(16, 185, 129, 0.25);
+    }
+    /* Stato di aggiornamento / caricamento scheda turno (anti-tap & blur) */
+    .shift-card.is-updating {
+      pointer-events: none !important;
+      user-select: none !important;
+    }
+    .shift-card.is-updating > *:not(.shift-card-overlay) {
+      opacity: 0.38;
+      filter: blur(0.8px);
+      transition: opacity 0.25s ease, filter 0.25s ease;
+    }
+    .shift-card-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(15, 23, 42, 0.38);
+      backdrop-filter: blur(2px);
+      -webkit-backdrop-filter: blur(2px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+      z-index: 10;
+    }
+    body.theme-light .shift-card-overlay, [data-theme="light"] .shift-card-overlay {
+      background: rgba(255, 255, 255, 0.5);
+    }
+    .shift-card.is-updating .shift-card-overlay {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .shift-card-spinner {
+      width: 26px;
+      height: 26px;
+      border: 2.5px solid rgba(255, 255, 255, 0.2);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: shiftCardSpin 0.75s linear infinite;
+    }
+    body.theme-light .shift-card-spinner, [data-theme="light"] .shift-card-spinner {
+      border: 2.5px solid rgba(0, 0, 0, 0.12);
+      border-top-color: var(--primary);
+    }
+    @keyframes shiftCardSpin {
+      to { transform: rotate(360deg); }
     }
     .shift-header {
       display: flex;
@@ -1174,9 +1240,12 @@
     }
     .loader-text {
       font-size: 13px;
-      color: var(--text-muted);
+      color: #cbd5e1;
       font-weight: 500;
       letter-spacing: 0.3px;
+      text-align: center;
+      padding: 0 24px;
+      line-height: 1.5;
     }
 
     /* Today Event Location Row & GPS Chip */
@@ -1294,7 +1363,11 @@
     <main id="screen-dashboard" class="view-screen active">
 
       <!-- Shift Live Card -->
-      <div id="shift-card" class="card shift-card">
+      <div id="shift-card" class="card shift-card is-updating">
+        <!-- Overlay di Caricamento Scheda Turno (senza scritte, solo blur e spinner discreto) -->
+        <div id="shift-card-overlay" class="shift-card-overlay" aria-hidden="true">
+          <div class="shift-card-spinner"></div>
+        </div>
         <div class="shift-header">
           <div class="shift-title">
             <span id="shift-pulse" class="pulse-dot" style="display:none;"></span>
@@ -1534,10 +1607,23 @@
         <button class="btn btn-primary" style="width:100%;" onclick="showScreen('settings')"><svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="20" y1="21" y2="21"/><line x1="4" x2="20" y1="14" y2="14"/><line x1="4" x2="20" y1="7" y2="7"/><circle cx="14" cy="21" r="2"/><circle cx="8" cy="14" r="2"/><circle cx="16" cy="7" r="2"/></svg>Vai a Impostazioni</button>
       </div>
 
-      <!-- Container Loading Spinner -->
-      <div id="events-loading" style="display:none;text-align:center;padding:32px 16px;color:var(--text-muted);font-size:13px;">
-        <div class="spinner" style="margin:0 auto 12px auto;width:28px;height:28px;border-width:3px;"></div>
-        Caricamento eventi da Videorent...
+      <!-- Segnaposto durante il caricamento eventi -->
+      <div id="events-loading" style="display:none;" aria-label="Caricamento eventi">
+        <div class="card" style="margin-bottom:10px;">
+          <div class="skeleton-shimmer" style="height:18px;width:45%;margin-bottom:10px;"></div>
+          <div class="skeleton-shimmer" style="height:16px;width:80%;margin-bottom:8px;"></div>
+          <div class="skeleton-shimmer" style="height:13px;width:60%;"></div>
+        </div>
+        <div class="card" style="margin-bottom:10px;">
+          <div class="skeleton-shimmer" style="height:18px;width:45%;margin-bottom:10px;"></div>
+          <div class="skeleton-shimmer" style="height:16px;width:80%;margin-bottom:8px;"></div>
+          <div class="skeleton-shimmer" style="height:13px;width:60%;"></div>
+        </div>
+        <div class="card" style="margin-bottom:10px;">
+          <div class="skeleton-shimmer" style="height:18px;width:45%;margin-bottom:10px;"></div>
+          <div class="skeleton-shimmer" style="height:16px;width:80%;margin-bottom:8px;"></div>
+          <div class="skeleton-shimmer" style="height:13px;width:60%;"></div>
+        </div>
       </div>
 
       <!-- Container Lista Eventi -->
@@ -3010,6 +3096,7 @@
     </div>
   </div>
 
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script>
     // CONFIGURAZIONE ENDPOINT GOOGLE APPS SCRIPT
     const API_ENDPOINT = "https://script.google.com/macros/s/AKfycbxZZMRCEy3OmmuQht3ABI3_o4YOFfrITiWRnQxQz4hL9rU5LG2zT6HXLmgmVOwQMw/exec";
@@ -3165,7 +3252,9 @@
       monthName: "",
       selectedDate: new Date(),
       timerInterval: null,
-      calendarPalette: null
+      calendarPalette: null,
+      isViewingOtherMonth: false,
+      loadedMonth: null
     };
 
     // Toast helper
@@ -3287,6 +3376,27 @@
 
     const _inflightApiRequests = new Map();
     const _inflightWriteRequests = new Map();
+    // Contatore delle scritture (inizio e fine): una lettura partita prima di una scrittura non è più attendibile
+    let _stateWriteSeq = 0;
+    let _resyncAfterWrite = false;
+
+    function isStateWriteInFlight() {
+      return Array.from(_inflightWriteRequests.keys()).some(a => !a.startsWith("miniapp_get_"));
+    }
+
+    const LOAD_ERROR_TEXT = "Connessione assente o instabile. Controlla la rete e riprova.";
+
+    // Lettura con tempo massimo: una rete bloccata non deve lasciare il caricamento in sospeso all'infinito
+    async function fetchJsonWithTimeout(url, timeoutMs) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        return await res.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
 
     // Chiamata API verso Google Apps Script (con deduplicazione e blocco doppio tap sui modali)
     async function callApi(action, extraParams = {}, options = {}) {
@@ -3343,7 +3453,8 @@
           const url = `${API_ENDPOINT}?${params.toString()}`;
             const res = await fetch(url);
             const json = await res.json();
-            if (json && json.success) {
+            // Solo una modifica rende superati i mesi salvati (mai una semplice lettura)
+            if (json && json.success && !action.startsWith("miniapp_get_")) {
               clearUserMonthLocalCache(tgUser.id);
             }
             return json;
@@ -3351,11 +3462,17 @@
           lockedModalBtns.forEach(b => { b.disabled = false; });
           if (!isReadAction) {
             _inflightWriteRequests.delete(action);
+            if (!action.startsWith("miniapp_get_")) _stateWriteSeq++;
+            if (_resyncAfterWrite && !isStateWriteInFlight()) {
+              _resyncAfterWrite = false;
+              setTimeout(() => fetchDashboardData(true, true), 0);
+            }
           }
         }
       };
 
       if (!isReadAction) {
+        if (!action.startsWith("miniapp_get_")) _stateWriteSeq++;
         const writePromise = runWriteOrPost();
         _inflightWriteRequests.set(action, writePromise);
         return await writePromise;
@@ -3378,13 +3495,9 @@
 
       const p = (async () => {
         try {
-            const res = await fetch(url);
-            const json = await res.json();
-            if (json && json.success) {
-              clearUserMonthLocalCache(tgUser.id);
-            }
-            return json;
-          } finally {
+          // Gli eventi passano dal gestionale e richiedono più tempo
+          return await fetchJsonWithTimeout(url, action.includes("_vr_") ? 60000 : 30000);
+        } finally {
           _inflightApiRequests.delete(url);
         }
       })();
@@ -3438,7 +3551,7 @@
           return;
         } catch (e) {}
       }
-      window.alert(String(message || ""));
+      window.nativeBrowserAlert(String(message || ""));
     }
     function alert(message) {
       showNotice(message);
@@ -3462,170 +3575,212 @@
       });
     }
 
+    // Gestione stato di caricamento / blocco interazioni scheda turno
+    let _shiftCardUnlockTimer = null;
+    function setShiftCardLoading(isLoading) {
+      const card = document.getElementById("shift-card");
+      if (!card) return;
+      clearTimeout(_shiftCardUnlockTimer);
+      _shiftCardUnlockTimer = null;
+      if (isLoading) {
+        card.classList.add("is-updating");
+        // Rete lenta: dopo 8 secondi la scheda torna comunque utilizzabile
+        _shiftCardUnlockTimer = setTimeout(() => card.classList.remove("is-updating"), 8000);
+      } else {
+        card.classList.remove("is-updating");
+      }
+    }
+
+    // Avvio non riuscito: messaggio a tutto schermo con pulsante per riprovare
+    function showBootMessage(text) {
+      showLoader(text);
+      const spinner = document.querySelector("#loader .spinner");
+      if (spinner) spinner.style.display = "none";
+      const msgEl = document.getElementById("loader-msg");
+      if (!msgEl) return;
+      const btn = document.createElement("button");
+      btn.className = "btn btn-primary btn-sm";
+      btn.style.cssText = "margin:16px auto 0;display:flex;";
+      btn.textContent = "Riprova";
+      btn.onclick = () => fetchDashboardData();
+      msgEl.appendChild(btn);
+    }
+
+    function renderDashboardData() {
+      renderHeader();
+      renderActiveShift();
+      renderStats();
+      renderEntries();
+      const isEditingSettings = appState.currentScreen === "settings" &&
+        document.activeElement &&
+        (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT");
+      if (!isEditingSettings) {
+        populateSettingsInputs();
+      }
+      const btnAdmin = document.getElementById("btn-admin");
+      if (btnAdmin) btnAdmin.style.display = appState.isAdmin ? "flex" : "none";
+    }
+
+    // Applica i dati ricevuti. Statistiche e giornate riguardano il mese corrente:
+    // se l'utente ne sta consultando un altro, quello a video non viene toccato.
+    function applyDashboardData(d) {
+      appState.isAdmin = Boolean(d.isAdmin);
+      appState.user = d.user;
+      appState.rates = d.rates;
+      appState.activeShift = d.activeShift;
+      appState.calendarPalette = d.calendarPalette || null;
+      if (!appState.isViewingOtherMonth) {
+        appState.stats = d.stats;
+        appState.entries = d.entries || [];
+        appState.monthName = d.monthName || "";
+        appState.selectedDate = new Date();
+        appState.loadedMonth = { date: appState.selectedDate, monthName: appState.monthName };
+      }
+    }
+
+    function getDashboardSignature() {
+      return JSON.stringify([appState.isAdmin, appState.user, appState.rates, appState.activeShift,
+        appState.calendarPalette, appState.stats, appState.entries, appState.monthName]);
+    }
+
+    // Un solo aggiornamento alla volta; quello richiesto a mano ha la precedenza su quello automatico
+    let _dashboardRequest = null;
+    let _dashboardSeq = 0;
+    function fetchDashboardData(forceRefresh = false, silent = false) {
+      if (_dashboardRequest && (!forceRefresh || _dashboardRequest.force)) {
+        return _dashboardRequest.promise;
+      }
+      const request = { force: forceRefresh };
+      _dashboardRequest = request;
+      request.promise = loadDashboardData(forceRefresh, silent).finally(() => {
+        if (_dashboardRequest === request) _dashboardRequest = null;
+      });
+      return request.promise;
+    }
+
     // Inizializzazione Dashboard (Stale-While-Revalidate / 0 ms / Offline-First)
-    async function fetchDashboardData(forceRefresh = false) {
+    async function loadDashboardData(forceRefresh, silent) {
+      const seq = ++_dashboardSeq;
+      lastForegroundSyncTime = Date.now();
       setRefreshButtonState("spinning");
       const isInitialBoot = !appState.user;
-      const appStartTime = Date.now();
       const tgUser = getTelegramUser();
       if (!tgUser || !tgUser.id) {
         showScreen("not-telegram");
         document.getElementById("bottom-bar").style.display = "none";
         document.getElementById("user-name").textContent = "Accesso Telegram Richiesto";
-        document.getElementById("user-role").textContent = "Non Connesso";
+        setRefreshButtonState("idle");
         hideLoader();
         return;
       }
 
       const dashCacheKey = "vr_dashboard_cache_" + tgUser.id;
-      const cachedDash = readAppLocalCache(dashCacheKey);
-      let hasRenderedCache = false;
+      const cachedDash = (isInitialBoot && !forceRefresh) ? readAppLocalCache(dashCacheKey) : null;
+      const hasRenderedCache = Boolean(cachedDash && cachedDash.data && cachedDash.data.user);
+      // Questo caricamento gestisce la schermata di avvio solo se è stato lui a mostrarla
+      const ownsLoader = isInitialBoot && !hasRenderedCache;
+      let keepLoader = false;
+      let needsResync = false;
+      let isCachedMonthOld = false;
+
+      if (!silent) setShiftCardLoading(true);
 
       // 1. Lettura istantanea da Cache Locale (0 ms)
-      if (cachedDash && cachedDash.data && cachedDash.data.user && !forceRefresh) {
-        const d = cachedDash.data;
-        appState.isAdmin = Boolean(d.isAdmin);
-        appState.user = d.user;
-        appState.rates = d.rates;
-        appState.activeShift = d.activeShift;
-        appState.stats = d.stats;
-        appState.entries = d.entries || [];
-        appState.monthName = d.monthName || "";
-        appState.calendarPalette = d.calendarPalette || null;
-
-        renderHeader();
-        renderActiveShift();
-        renderStats();
-        renderEntries();
-        populateSettingsInputs();
-
-        if (appState.isAdmin) {
-          document.getElementById("btn-admin").style.display = "flex";
-        }
-
-        if (isInitialBoot) {
-          showScreen("dashboard");
-        }
+      if (hasRenderedCache) {
+        applyDashboardData(cachedDash.data);
+        renderDashboardData();
+        showScreen("dashboard");
         hideLoader();
-        hasRenderedCache = true;
-        // Mostra icona di aggiornamento in background ben visibile
-        showBackgroundSyncIndicator(true, "Aggiornamento in corso...", "🔄");
+        // Dati salvati in un mese precedente: segnaposto finché non arriva il mese corrente
+        isCachedMonthOld = !isSameMonth(new Date(cachedDash.timestamp || 0), new Date());
+        if (isCachedMonthOld) setMonthLoadingState(true);
         // Avvia subito in parallelo il prefetch degli eventi Videorent (senza aspettare miniapp_init)
-        if (appState.user && appState.user.status === "ACTIVE" && !forceRefresh) {
-          prefetchTodayEventDetail();
-        }
-      } else if (isInitialBoot) {
+        prefetchTodayEventDetail();
+      } else if (ownsLoader) {
+        const spinner = document.querySelector("#loader .spinner");
+        if (spinner) spinner.style.display = "";
         showLoader("Caricamento dati...");
       }
 
-      const timeoutId = setTimeout(() => {
-        if (isInitialBoot) {
-          const loaderEl = document.getElementById("loader");
-          if (loaderEl && loaderEl.style.display !== "none") {
-            const msgEl = document.getElementById("loader-msg");
-            if (msgEl) {
-              msgEl.innerHTML = `Connessione lenta o risposta in attesa...<br><br><button class="btn btn-outline btn-sm" style="margin:8px auto;display:inline-flex;" onclick="window.location.reload(true)">🔄 Ricarica Pagina</button>`;
-            }
-          }
+      const slowNoticeTimer = ownsLoader ? setTimeout(() => {
+        const msgEl = document.getElementById("loader-msg");
+        if (msgEl) {
+          msgEl.innerHTML = `La connessione è lenta, attendi ancora qualche istante...<br><button class="btn btn-outline btn-sm" style="margin:16px auto 0;display:inline-flex;color:#f8fafc;" onclick="window.location.reload()">Ricarica</button>`;
         }
-      }, 7000);
+      }, 7000) : null;
 
+      const handleLoadFailure = () => {
+        if (!appState.user) {
+          keepLoader = true;
+          setRefreshButtonState("idle");
+          showBootMessage("Impossibile caricare i dati. Controlla la connessione e riprova.");
+          return;
+        }
+        setRefreshButtonState("idle");
+        if (!silent && (isInitialBoot || forceRefresh)) {
+          showToast("⚠️ Connessione assente: mostro gli ultimi dati salvati");
+        }
+      };
+
+      const writeSeqAtStart = _stateWriteSeq;
       try {
         const data = await callApi("miniapp_init", forceRefresh ? { force: "1" } : {});
-        clearTimeout(timeoutId);
+        if (seq !== _dashboardSeq) return; // Superato da un aggiornamento più recente
 
         if (!data || !data.success) {
-          if (hasRenderedCache || !isInitialBoot) {
-            showBackgroundSyncIndicator(true, "Disponibile offline", "📶");
-            if (isInitialBoot) showToast("⚠️ Connessione assente: mostro dati salvati in locale");
+          handleLoadFailure();
+          return;
+        }
+
+        // Nel frattempo è stato salvato qualcosa: questa risposta può essere precedente, va richiesta di nuovo
+        if (appState.user && (isStateWriteInFlight() || _stateWriteSeq !== writeSeqAtStart)) {
+          if (isStateWriteInFlight()) _resyncAfterWrite = true;
+          else needsResync = true;
+          return;
+        }
+
+        // Utente non attivo: nessun dato salvato deve restare a video
+        if (data.status !== "ACTIVE") {
+          try { getAppStorage()?.removeItem(dashCacheKey); } catch (e) {}
+          appState.user = null;
+          appState.isAdmin = false;
+          setRefreshButtonState("idle");
+          if (data.status === "PENDING_APPROVAL") {
+            showScreen("pending");
+          } else if (data.status === "APPROVED_PENDING_WIZARD") {
+            showScreen("wizard");
           } else {
-            alert("Errore caricamento: " + (data?.error || "Risposta non valida"));
-            hideLoader();
+            keepLoader = true;
+            showBootMessage(data.status === "SUSPENDED" ? "Il tuo accesso è temporaneamente sospeso." : "Accesso non autorizzato.");
           }
+          if (!keepLoader) hideLoader();
           return;
         }
 
         // Salva stato aggiornato in cache per il prossimo avvio a 0 ms
-        if (data.status === "ACTIVE") {
-          writeAppLocalCache(dashCacheKey, data);
-        }
-
-        appState.isAdmin = Boolean(data.isAdmin);
-
-        // Controllo stato utente
-        if (data.status === "PENDING_APPROVAL") {
-          showScreen("pending");
-          hideLoader();
-          showBackgroundSyncIndicator(false);
-          return;
-        }
-
-        if (data.status === "APPROVED_PENDING_WIZARD") {
-          showScreen("wizard");
-          hideLoader();
-          showBackgroundSyncIndicator(false);
-          return;
-        }
-
-        // Utente Attivo: verifica se i dati sono cambiati rispetto a quelli renderizzati da cache
-        const currentDataSig = JSON.stringify({
-          rates: appState.rates,
-          activeShift: appState.activeShift,
-          stats: appState.stats,
-          entries: appState.entries,
-          status: appState.user?.status,
-          isAdmin: appState.isAdmin
-        });
-        const newDataSig = JSON.stringify({
-          rates: data.rates,
-          activeShift: data.activeShift,
+        writeAppLocalCache(dashCacheKey, data);
+        const now = new Date();
+        writeMonthCache(getMonthCacheKey(tgUser.id, now.getFullYear(), now.getMonth()), {
+          monthName: data.monthName || getMonthLabel(now),
           stats: data.stats,
-          entries: data.entries,
-          status: data.user?.status,
-          isAdmin: Boolean(data.isAdmin)
+          entries: data.entries || []
         });
 
-        const hasDataChanged = (currentDataSig !== newDataSig);
-
-        appState.user = data.user;
-        appState.rates = data.rates;
-        appState.activeShift = data.activeShift;
-        appState.stats = data.stats;
-        appState.entries = data.entries || [];
-        appState.monthName = data.monthName || "";
-        appState.calendarPalette = data.calendarPalette || null;
-
-        if (appState.isAdmin) {
-          document.getElementById("btn-admin").style.display = "flex";
+        // Ridisegna solo se i dati sono cambiati rispetto a quelli a video
+        const signatureBefore = getDashboardSignature();
+        applyDashboardData(data);
+        if (isCachedMonthOld) {
+          setMonthLoadingState(false);
+          isCachedMonthOld = false;
+          renderDashboardData();
+        } else if (ownsLoader || forceRefresh || signatureBefore !== getDashboardSignature()) {
+          renderDashboardData();
         }
+        if (ownsLoader) showScreen("dashboard");
 
-        if (!hasRenderedCache) {
-          renderHeader();
-          renderActiveShift();
-          renderStats();
-          renderEntries();
-          populateSettingsInputs();
-          if (isInitialBoot) {
-            showScreen(appState.currentScreen || "dashboard");
-          }
-        } else if (hasDataChanged) {
-          renderHeader();
-          renderActiveShift();
-          renderStats();
-          renderEntries();
-          renderDashboardWeek();
-          renderDashboardMonthPreview();
-          updateTodayEventQuickButton();
-
-          const isEditingSettings = appState.currentScreen === "settings" && 
-            document.activeElement && 
-            (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT");
-          if (!isEditingSettings) {
-            populateSettingsInputs();
-          }
-          console.log("[MiniApp Revalidation] Dati aggiornati dal server. Schermata preservata:", appState.currentScreen || "dashboard");
-        } else {
-          console.log("[MiniApp Revalidation] Dati identici alla cache: nessun re-render eseguito.");
+        // Aggiornamento richiesto mentre si consulta un altro mese: ricarica anche quello
+        if (forceRefresh && appState.isViewingOtherMonth) {
+          changeMonth(0, true);
         }
 
         if (appState.currentScreen === "events" || (forceRefresh && vrEventsState.loaded)) {
@@ -3636,23 +3791,26 @@
         setRefreshButtonState("success");
 
       } catch (err) {
-        clearTimeout(timeoutId);
         console.error("Errore fetchDashboardData:", err);
-        if (hasRenderedCache) {
-          showBackgroundSyncIndicator(true, "Modalità offline", "📶");
-          showToast("⚠️ Modalità offline: dati salvati in memoria");
-        } else {
-          alert("Errore di connessione: " + err.message);
-        }
+        if (seq === _dashboardSeq) handleLoadFailure();
       } finally {
-        clearTimeout(timeoutId);
-        hideLoader();
-        // Avvia il prefetch della scheda lavoro odierna e del mese precedente
-        if (appState.user && appState.user.status === "ACTIVE") {
-          if (!hasRenderedCache || forceRefresh) {
-            prefetchTodayEventDetail();
+        clearTimeout(slowNoticeTimer);
+        if (isCachedMonthOld) {
+          setMonthLoadingState(false);
+          renderStats();
+          renderEntries();
+        }
+        if (seq === _dashboardSeq) {
+          setShiftCardLoading(false);
+          if (ownsLoader && !keepLoader) hideLoader();
+          if (needsResync) setTimeout(() => fetchDashboardData(true, true), 0);
+          // Avvia il prefetch della scheda lavoro odierna e del mese precedente
+          if (appState.user && !needsResync) {
+            if (!hasRenderedCache) {
+              prefetchTodayEventDetail(forceRefresh && !silent);
+            }
+            prefetchPreviousMonthData();
           }
-          prefetchPreviousMonthData();
         }
       }
     }
@@ -3701,7 +3859,7 @@
       writeAppLocalCache(key, data);
     }
 
-    function syncDashboardLocalCache() {
+    function syncDashboardLocalCache(stats, entries, monthName) {
       try {
         const tgUser = getTelegramUser();
         if (!tgUser || !tgUser.id) return;
@@ -3709,11 +3867,45 @@
         const cached = readAppLocalCache(dashCacheKey);
         if (cached && cached.data) {
           cached.data.activeShift = appState.activeShift;
-          cached.data.stats = appState.stats;
-          cached.data.entries = appState.entries;
+          cached.data.stats = stats;
+          cached.data.entries = entries;
+          cached.data.monthName = monthName;
           writeAppLocalCache(dashCacheKey, cached.data);
         }
       } catch (e) {}
+    }
+
+    function isSameMonth(a, b) {
+      return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
+    }
+
+    function getMonthLabel(d) {
+      return MONTH_NAMES_IT[d.getMonth()] + " " + d.getFullYear();
+    }
+
+    // Applica i dati restituiti da un salvataggio al mese a cui appartengono, senza mescolarli con quello a video
+    function applySavedMonth(res, monthDate) {
+      if (!res || !res.stats) return;
+      const entries = res.entries || [];
+      const monthName = getMonthLabel(monthDate);
+      const tgUser = getTelegramUser();
+      if (tgUser && tgUser.id) {
+        writeMonthCache(getMonthCacheKey(tgUser.id, monthDate.getFullYear(), monthDate.getMonth()), { monthName, stats: res.stats, entries });
+      }
+      const isCurrent = isSameMonth(monthDate, new Date());
+      if (isCurrent) syncDashboardLocalCache(res.stats, entries, monthName);
+
+      if (isSameMonth(monthDate, appState.selectedDate)) {
+        appState.stats = res.stats;
+        appState.entries = entries;
+        appState.monthName = monthName;
+        appState.loadedMonth = { date: monthDate, monthName };
+        renderStats();
+        renderEntries();
+      } else if (isCurrent) {
+        // Modifica fatta mentre si consulta un altro mese: ricarica quello a video
+        changeMonth(0);
+      }
     }
 
     function clearUserMonthLocalCache(userId) {
@@ -3734,18 +3926,6 @@
         const tgUser = getTelegramUser();
         if (!tgUser || !tgUser.id) return;
         const now = new Date();
-        // Salva il mese corrente in cache se già presente in appState
-        if (appState.stats && appState.entries) {
-          const curKey = getMonthCacheKey(tgUser.id, now.getFullYear(), now.getMonth());
-          const curCached = readMonthCache(curKey);
-          if (!curCached || (Date.now() - (curCached.timestamp || 0) > 60000)) {
-            writeMonthCache(curKey, {
-              monthName: appState.monthName || MONTH_NAMES_IT[now.getMonth()] + " " + now.getFullYear(),
-              stats: appState.stats,
-              entries: appState.entries
-            });
-          }
-        }
         const prevDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
         const prevKey = getMonthCacheKey(tgUser.id, prevDate.getFullYear(), prevDate.getMonth());
         const cachedPrev = readMonthCache(prevKey);
@@ -3766,23 +3946,22 @@
       } catch (e) {}
     }
 
+    // Durante il caricamento di un mese mostra segnaposto al posto dei dati del mese precedente.
+    // Alla fine chi chiama ridisegna sempre i dati (renderStats / renderEntries).
     function setMonthLoadingState(isLoading) {
-      const targets = [
-        document.querySelector("#screen-summary .stats-grid"),
-        document.getElementById("entries-list"),
-        document.querySelector("#dash-month-view .stats-grid"),
-        document.getElementById("dash-month-entries-preview")
-      ];
-      targets.forEach(el => {
-        if (!el) return;
-        el.style.transition = "opacity 0.15s ease";
-        el.style.opacity = isLoading ? "0.3" : "1";
-        el.style.pointerEvents = isLoading ? "none" : "auto";
+      document.querySelectorAll("#screen-summary .stats-grid, #dash-month-view .stats-grid").forEach(el => {
+        el.classList.toggle("is-skeleton", isLoading);
+      });
+      if (!isLoading) return;
+      const row = '<div class="skeleton-shimmer" style="height:44px;width:100%;margin-bottom:8px;"></div>';
+      ["entries-list", "dash-month-entries-preview"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = row.repeat(3);
       });
     }
 
     // Navigazione Mese (0 ms da cache RAM + localStorage, con protezione overflow giorno 30/31)
-    async function changeMonth(delta) {
+    async function changeMonth(delta, forceRefresh = false) {
       if (delta > 0 && isAtCurrentOrFutureMonth(appState.selectedDate)) {
         updateMonthNextButtonState();
         return;
@@ -3796,6 +3975,7 @@
           appState.selectedDate = new Date(now.getFullYear(), now.getMonth(), 1);
         }
       }
+      appState.isViewingOtherMonth = !isSameMonth(appState.selectedDate, new Date());
       updateMonthNextButtonState();
 
       const seq = ++_monthNavSeq;
@@ -3810,11 +3990,12 @@
         appState.stats = cachedMonth.data.stats;
         appState.entries = cachedMonth.data.entries || [];
         appState.monthName = cachedMonth.data.monthName || (MONTH_NAMES_IT[targetMonth] + " " + targetYear);
+        appState.loadedMonth = { date: appState.selectedDate, monthName: appState.monthName };
         renderStats();
         renderEntries();
         // Mesi passati restano validi 10 min in cache, mese corrente 2 min
         const ttlMs = isAtCurrentOrFutureMonth(appState.selectedDate) ? (2 * 60 * 1000) : (10 * 60 * 1000);
-        if (cachedMonth.timestamp && (Date.now() - cachedMonth.timestamp < ttlMs)) {
+        if (!forceRefresh && cachedMonth.timestamp && (Date.now() - cachedMonth.timestamp < ttlMs)) {
           setRefreshButtonState("idle");
           return;
         }
@@ -3831,7 +4012,8 @@
       try {
         const res = await callApi("miniapp_get_month", {
           year: targetYear,
-          month: targetMonth
+          month: targetMonth,
+          ...(forceRefresh ? { force: "1" } : {})
         });
         if (seq !== _monthNavSeq) return;
         setMonthLoadingState(false);
@@ -3839,6 +4021,7 @@
           appState.stats = res.stats;
           appState.entries = res.entries || [];
           appState.monthName = res.monthName || (MONTH_NAMES_IT[targetMonth] + " " + targetYear);
+          appState.loadedMonth = { date: appState.selectedDate, monthName: appState.monthName };
           if (mCacheKey) {
             writeMonthCache(mCacheKey, {
               monthName: appState.monthName,
@@ -3851,13 +4034,26 @@
           setRefreshButtonState("success");
         } else {
           setRefreshButtonState("idle");
+          if (!cachedMonth) restoreLoadedMonth();
         }
       } catch (e) {
         if (seq !== _monthNavSeq) return;
         setMonthLoadingState(false);
         setRefreshButtonState("idle");
-        if (!cachedMonth) alert("Errore cambio mese: " + e.message);
+        if (!cachedMonth) restoreLoadedMonth();
       }
+    }
+
+    // Mese non caricato: torna all'ultimo mese mostrato, così titolo e importi restano coerenti
+    function restoreLoadedMonth() {
+      if (appState.loadedMonth) {
+        appState.selectedDate = appState.loadedMonth.date;
+        appState.monthName = appState.loadedMonth.monthName;
+        appState.isViewingOtherMonth = !isSameMonth(appState.selectedDate, new Date());
+      }
+      renderStats();
+      renderEntries();
+      showToast("⚠️ Mese non caricato. Controlla la rete e riprova.");
     }
 
     function renderHeader() {
@@ -6097,11 +6293,8 @@ function openModal(id) {
 
         if (res.success && res.shiftSummary) {
           appState.activeShift = null;
-          appState.stats = res.stats;
-          appState.entries = res.entries || [];
           renderActiveShift();
-          renderStats();
-          renderEntries();
+          applySavedMonth(res, new Date());
           setRefreshButtonState("success");
 
           const tgUser = getTelegramUser();
@@ -6233,13 +6426,8 @@ function openModal(id) {
         const res = await callApi("miniapp_cancel_shift");
         if (res && res.success) {
           appState.activeShift = null;
-          if (res.stats) appState.stats = res.stats;
-          if (res.entries) appState.entries = res.entries;
           renderActiveShift();
-          renderDashboardWeek();
-          renderDashboardMonthPreview();
-          renderStats();
-          renderEntries();
+          applySavedMonth(res, new Date());
           updateTodayEventQuickButton();
 
           if (tgUser && tgUser.id) {
@@ -6383,11 +6571,7 @@ function openModal(id) {
 
         const res = await callApi("miniapp_add_manual_entry", payload);
         if (res.success) {
-          appState.stats = res.stats;
-          appState.entries = res.entries || [];
-          renderStats();
-          renderEntries();
-          syncDashboardLocalCache();
+          applySavedMonth(res, new Date(date + "T12:00:00"));
           setRefreshButtonState("success");
           showToast("💾 Giornata aggiunta con successo!");
         } else {
@@ -6612,11 +6796,7 @@ function openModal(id) {
         });
 
         if (res.success) {
-          if (res.stats) appState.stats = res.stats;
-          if (res.entries) appState.entries = res.entries;
-          renderStats();
-          renderEntries();
-          syncDashboardLocalCache();
+          applySavedMonth(res, appState.selectedDate);
           setRefreshButtonState("success");
           showToast(res.message || (isConn ? "✂️ Evento separato con successo!" : "🔗 Evento unito a quello di ieri!"));
           if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
@@ -6675,11 +6855,7 @@ function openModal(id) {
 
         const res = await callApi("miniapp_update_entry", payload);
         if (res.success) {
-          appState.stats = res.stats;
-          appState.entries = res.entries || [];
-          renderStats();
-          renderEntries();
-          syncDashboardLocalCache();
+          applySavedMonth(res, new Date());
           setRefreshButtonState("success");
           showToast("💾 Modifiche salvate con successo!");
           if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
@@ -6709,11 +6885,7 @@ function openModal(id) {
           sheetName: sheetName
         });
         if (res.success) {
-          appState.stats = res.stats;
-          appState.entries = res.entries || [];
-          renderStats();
-          renderEntries();
-          syncDashboardLocalCache();
+          applySavedMonth(res, new Date());
           setRefreshButtonState("success");
           showToast("🗑️ Giornata eliminata!");
         } else {
@@ -7798,7 +7970,42 @@ function openModal(id) {
     // =========================================================================
     // BACKGROUND PREFETCH SCHEDA LAVORO ODIERNA (Zero-Wait sul campo)
     // =========================================================================
-    async function prefetchTodayEventDetail() {
+    // Salva e mostra l'elenco eventi ricevuto. Restituisce false se non c'è un elenco valido.
+    function applyVrEventsResponse(res) {
+      if (!res || !res.success) return false;
+      if (res.notConfigured) {
+        clearVrEventsList();
+        return false;
+      }
+      if (!Array.isArray(res.upcoming) && !Array.isArray(res.past)) return false;
+      const partitioned = partitionAndSortEvents(res.upcoming, res.past);
+      vrEventsState.upcoming = partitioned.upcoming;
+      vrEventsState.past = partitioned.past;
+      vrEventsState.stats = res.stats || vrEventsState.stats || null;
+      vrEventsState.loaded = true;
+      writeEventsLocalCache(getEventsCacheKey("events"), {
+        upcoming: vrEventsState.upcoming,
+        past: vrEventsState.past,
+        stats: vrEventsState.stats
+      });
+      updateTodayEventQuickButton();
+      updateHeaderUserStats();
+      updateEventsNavBadge();
+      return true;
+    }
+
+    // Accesso al gestionale non configurato: nessun elenco da conservare
+    function clearVrEventsList() {
+      vrEventsState.upcoming = [];
+      vrEventsState.past = [];
+      vrEventsState.stats = null;
+      vrEventsState.loaded = false;
+      try { getEventsStorage()?.removeItem(getEventsCacheKey("events")); } catch (e) {}
+      updateTodayEventQuickButton();
+      updateEventsNavBadge();
+    }
+
+    async function prefetchTodayEventDetail(forceRefresh = false) {
       try {
         // 1. Data odierna in formato YYYY-MM-DD
         const now = new Date();
@@ -7821,21 +8028,16 @@ function openModal(id) {
         }
 
         const eventsCache = readEventsLocalCache(getEventsCacheKey("events"));
-        const needsFreshList = !eventsCache || !eventsCache.timestamp || (Date.now() - eventsCache.timestamp > 15 * 60 * 1000);
+        const needsFreshList = forceRefresh || !eventsCache || !eventsCache.timestamp || (Date.now() - eventsCache.timestamp > 15 * 60 * 1000);
 
         if (needsFreshList) {
+          lastEventsAutoLoadTime = Date.now();
           const res = await callApi("miniapp_get_vr_events", forceRefresh ? { force: "1" } : {});
-          if (res && res.success && (Array.isArray(res.upcoming) || Array.isArray(res.past))) {
-            const partitioned = partitionAndSortEvents(res.upcoming, res.past);
-            upcoming = partitioned.upcoming;
-            past = partitioned.past;
-            vrEventsState.upcoming = upcoming;
-            vrEventsState.past = past;
-            vrEventsState.stats = res.stats || vrEventsState.stats || null;
-            vrEventsState.loaded = true;
-            writeEventsLocalCache(getEventsCacheKey("events"), { upcoming, past, stats: vrEventsState.stats });
-            updateTodayEventQuickButton();
-            updateHeaderUserStats();
+          if (applyVrEventsResponse(res)) {
+            upcoming = vrEventsState.upcoming;
+            past = vrEventsState.past;
+          } else if (res && res.notConfigured) {
+            return;
           }
         }
 
@@ -7876,7 +8078,8 @@ function openModal(id) {
           writeEventsLocalCache(detailKey, {
             preventivo: detRes.preventivo,
             notes: detRes.notes,
-            current_user_id: detRes.current_user_id
+            current_user_id: detRes.current_user_id,
+            attachments: detRes.attachments || []
           });
           console.log(`[VR Prefetch] Scheda lavoro odierna #${todayEvent.id} precaricata in cache locale.`);
         }
@@ -7888,25 +8091,15 @@ function openModal(id) {
     }
 
     let isFetchingEventsForTodayButton = false;
+    let lastEventsAutoLoadTime = 0;
     async function ensureTodayVrEventLoaded() {
       if (isFetchingEventsForTodayButton) return;
+      // Elenco vuoto o non disponibile: non ripetere la richiesta a ogni ridisegno della scheda
+      if (Date.now() - lastEventsAutoLoadTime < 60000) return;
+      lastEventsAutoLoadTime = Date.now();
       isFetchingEventsForTodayButton = true;
       try {
-        const res = await callApi("miniapp_get_vr_events", forceRefresh ? { force: "1" } : {});
-        if (res && res.success && (Array.isArray(res.upcoming) || Array.isArray(res.past))) {
-          const partitioned = partitionAndSortEvents(res.upcoming, res.past);
-          vrEventsState.upcoming = partitioned.upcoming;
-          vrEventsState.past = partitioned.past;
-          vrEventsState.stats = res.stats || vrEventsState.stats || null;
-          vrEventsState.loaded = true;
-          writeEventsLocalCache(getEventsCacheKey("events"), {
-            upcoming: vrEventsState.upcoming,
-            past: vrEventsState.past,
-            stats: vrEventsState.stats
-          });
-          updateTodayEventQuickButton();
-          updateHeaderUserStats();
-        }
+        applyVrEventsResponse(await callApi("miniapp_get_vr_events"));
       } catch (e) {
         console.warn("Auto-load events error:", e);
       } finally {
@@ -8104,6 +8297,8 @@ function openModal(id) {
       return res;
     }
 
+    const EVENTS_RETRY_BUTTON = '<br><button class="btn btn-outline btn-sm" style="margin:12px auto 0;display:inline-flex;" onclick="loadEventsScreen(true)">Riprova</button>';
+
     async function loadEventsScreen(forceRefresh = false) {
       const listEl = document.getElementById("events-list");
       const loadingEl = document.getElementById("events-loading");
@@ -8153,13 +8348,14 @@ function openModal(id) {
           } else {
             if (listEl) {
               listEl.style.display = "block";
-              listEl.innerHTML = `<div class="card" style="text-align:center;color:var(--danger);padding:18px;">${res?.error || "Errore di connessione a Videorent"}</div>`;
+              listEl.innerHTML = `<div class="card" style="text-align:center;color:var(--danger);padding:18px;">${escapeHtml(res?.error || LOAD_ERROR_TEXT)}${EVENTS_RETRY_BUTTON}</div>`;
             }
           }
           return;
         }
 
         if (res.notConfigured) {
+          clearVrEventsList();
           if (notCfgEl) notCfgEl.style.display = "block";
           if (listEl) listEl.style.display = "none";
           updateEventsCacheBanner("", "", false);
@@ -8208,7 +8404,7 @@ function openModal(id) {
         } else {
           if (listEl) {
             listEl.style.display = "block";
-            listEl.innerHTML = `<div class="card" style="text-align:center;color:var(--danger);padding:18px;">Errore: ${err.message || String(err)}</div>`;
+            listEl.innerHTML = `<div class="card" style="text-align:center;color:var(--danger);padding:18px;">${LOAD_ERROR_TEXT}${EVENTS_RETRY_BUTTON}</div>`;
           }
         }
       }
@@ -8301,6 +8497,8 @@ function openModal(id) {
 
       const events = (vrEventsState.activeTab === "upcoming") ? vrEventsState.upcoming : vrEventsState.past;
 
+      updateEventsNavBadge();
+
       if (events.length === 0) {
         container.innerHTML = `
           <div class="card" style="text-align:center;padding:24px 16px;color:var(--text-muted);">
@@ -8367,7 +8565,6 @@ function openModal(id) {
       });
 
       container.innerHTML = html;
-      updateEventsNavBadge();
     }
 
     async function openEventDetail(eventId) {
@@ -8384,20 +8581,8 @@ function openModal(id) {
       if (!ev) {
         showLoader("Caricamento scheda...");
         try {
-          const res = await callApi("miniapp_get_vr_events", forceRefresh ? { force: "1" } : {});
-          if (res && res.success && (Array.isArray(res.upcoming) || Array.isArray(res.past))) {
-            const partitioned = partitionAndSortEvents(res.upcoming, res.past);
-            vrEventsState.upcoming = partitioned.upcoming;
-            vrEventsState.past = partitioned.past;
-            vrEventsState.stats = res.stats || vrEventsState.stats || null;
-            vrEventsState.loaded = true;
-            writeEventsLocalCache(getEventsCacheKey("events"), {
-              upcoming: vrEventsState.upcoming,
-              past: vrEventsState.past,
-              stats: vrEventsState.stats
-            });
-            updateHeaderUserStats();
-            updateTodayEventQuickButton();
+          const res = await callApi("miniapp_get_vr_events");
+          if (applyVrEventsResponse(res)) {
             all = [...vrEventsState.upcoming, ...vrEventsState.past];
             ev = all.find(e => String(e.id).replace("#", "").trim() === cleanTargetId);
           }
@@ -8573,19 +8758,35 @@ function openModal(id) {
           }
         }
         hasRenderedCachedDetail = true;
+        const attSkeletonEl = document.getElementById("ev-attachments-loading");
+        if (attSkeletonEl) attSkeletonEl.style.display = "none";
         if (matLoading) matLoading.style.display = "none";
         if (matList) matList.style.display = "block";
       } else {
         if (matLoading) matLoading.style.display = "block";
         if (matList) { matList.style.display = "none"; matList.innerHTML = ""; }
-        if (techNotesList) techNotesList.innerHTML = '<div style="color:var(--text-muted);font-size:12px;">Caricamento note...</div>';
+        if (techNotesList) techNotesList.innerHTML = '<div class="skeleton-shimmer" style="height:36px;width:100%;"></div>';
         const attList = document.getElementById("ev-attachments-list");
-        if (attList) attList.innerHTML = '<div style="color:var(--text-muted);font-size:12px;">Caricamento allegati...</div>';
+        if (attList) attList.innerHTML = "";
+        const attSkeleton = document.getElementById("ev-attachments-loading");
+        if (attSkeleton) attSkeleton.style.display = "block";
       }
 
       // 2. Fetch Aggiornamento da API (Network)
       try {
         const res = await callApi("miniapp_get_vr_event_detail", { eventId: ev.id });
+        // Nel frattempo è stata aperta un'altra scheda: conserva i dati senza mostrarli in quella sbagliata
+        if (vrEventsState.currentEventDetail !== ev) {
+          if (res && res.success) {
+            writeEventsLocalCache(detailCacheKey, {
+              preventivo: res.preventivo,
+              notes: res.notes,
+              current_user_id: res.current_user_id,
+              attachments: res.attachments || []
+            });
+          }
+          return;
+        }
         // Nascondi SEMPRE il loading quando la risposta arriva
         if (matLoading) matLoading.style.display = "none";
         if (matList) matList.style.display = "block";
@@ -8673,9 +8874,13 @@ function openModal(id) {
             if (techNotesList) {
               techNotesList.innerHTML = '<div style="color:var(--text-muted);font-size:12px;">Nessuna nota presente.</div>';
             }
+            renderAttachments([], ev.id);
           }
         }
       } catch (errDet) {
+        if (vrEventsState.currentEventDetail !== ev) return;
+        const attLoadingErrEl = document.getElementById("ev-attachments-loading");
+        if (attLoadingErrEl) attLoadingErrEl.style.display = "none";
         if (matLoading) matLoading.style.display = "none";
         if (matList) matList.style.display = "block";
         if (!hasRenderedCachedDetail) {
@@ -9431,6 +9636,8 @@ function openModal(id) {
       const now = Date.now();
       // Throttling a 45 secondi per evitare ricaricamenti continui al ritorno da link esterni
       if (!force && (now - lastForegroundSyncTime < 45000)) return;
+      // Salvataggio in corso: i dati aggiornati arrivano con la sua risposta
+      if (isStateWriteInFlight()) return;
       lastForegroundSyncTime = now;
       fetchDashboardData(force);
     }
@@ -9472,7 +9679,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=72").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=73").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
