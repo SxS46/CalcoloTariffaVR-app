@@ -7699,7 +7699,7 @@ function openModal(id) {
           container.appendChild(div);
         });
       } catch (e) {
-        container.innerHTML = "<div style='color:var(--danger);padding:10px;'>Errore: " + e.message + "</div>";
+        container.innerHTML = `<div style="color:var(--danger);padding:10px;">${LOAD_ERROR_TEXT}</div>`;
       }
     }
 
@@ -7717,6 +7717,8 @@ function openModal(id) {
       try {
         const res = await callApi("miniapp_admin_action", { subAction: "get_user_detail", targetUserId: targetUserId });
         if (!res.success) {
+          titleEl.textContent = "Dati non disponibili";
+          subEl.textContent = "";
           contentEl.innerHTML = `<div style="color:var(--danger);padding:16px;">${escapeHtml(res.error || "Impossibile recuperare i dettagli")}</div>`;
           return;
         }
@@ -7874,7 +7876,9 @@ function openModal(id) {
           </div>
         `;
       } catch (err) {
-        contentEl.innerHTML = `<div style="color:var(--danger);padding:16px;">Errore: ${escapeHtml(err.message)}</div>`;
+        titleEl.textContent = "Dati non disponibili";
+        subEl.textContent = "";
+        contentEl.innerHTML = `<div style="color:var(--danger);padding:16px;">${LOAD_ERROR_TEXT}</div>`;
       }
     }
 
