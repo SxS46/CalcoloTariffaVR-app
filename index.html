@@ -2490,6 +2490,8 @@
         <button class="close-btn" onclick="closeModal('modal-end-shift')">✕</button>
       </div>
 
+      <div id="end-modal-forgotten" style="display:none;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.4);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:12.5px;line-height:1.4;"></div>
+
       <!-- Alert Weekend / Festivo Chiusura Turno Casa -->
       <div id="end-modal-weekend-alert" style="display:none;background:rgba(2,132,199,0.12);border:1px solid rgba(56,189,248,0.35);border-radius:12px;padding:10px 12px;margin-bottom:12px;">
         <div style="font-size:12.5px;color:var(--accent-color, #38bdf8);font-weight:700;display:flex;align-items:center;gap:6px;">
@@ -2691,7 +2693,7 @@
         <div style="font-size:12.5px;color:var(--accent-color, #38bdf8);font-weight:700;display:flex;align-items:center;gap:6px;">
           <span>✨</span> <span id="edit-holiday-badge">Weekend / Festivo Rilevato</span>
         </div>
-        <div style="font-size:12px;color:var(--text-color, #fff);margin-top:3px;line-height:1.4;" id="edit-holiday-desc">
+        <div style="font-size:12px;margin-top:3px;line-height:1.4;" id="edit-holiday-desc">
           <b>Weekend:</b> tariffa Trasferta
         </div>
       </div>
@@ -5986,6 +5988,10 @@ function openModal(id) {
       return str;
     }
 
+    function isValidTime(str) {
+      return /^([01]\d|2[0-3]):[0-5]\d$/.test(str);
+    }
+
     function formatOffsetTimeColon(h, m, offsetMin) {
       let totalMin = h * 60 + m + offsetMin;
       while (totalMin < 0) totalMin += 24 * 60;
@@ -6223,11 +6229,20 @@ function openModal(id) {
 
     // Salva una giornata: se quel giorno ci sono più lavori chiede quale. Chiudendo la scelta non salva nulla.
     async function callApiWithJobChoice(action, payload) {
-      const res = await callApi(action, Object.assign({ canChooseJob: "1" }, payload));
+      const params = Object.assign({ canChooseJob: "1", canConfirm: "1" }, payload);
+      let res = await callApi(action, params);
+      // Orari dubbi: il controllo vede tutti i mesi, non solo quello sullo schermo
+      if (res && res.needsConfirm) {
+        if (!await askConfirmation(res.error)) return { success: false, cancelled: true };
+        params.confirmed = "1";
+        res = await callApi(action, params);
+      }
       if (!res || !Array.isArray(res.jobChoices)) return res;
       const jobId = await askJobChoice(res.jobChoices);
       if (jobId === null) return { success: false, cancelled: true };
-      return await callApi(action, Object.assign({}, payload, { jobId: jobId }));
+      delete params.canChooseJob;
+      params.jobId = jobId;
+      return await callApi(action, params);
     }
 
     let isShiftActionInProgress = false;
@@ -6236,7 +6251,7 @@ function openModal(id) {
       const type = document.getElementById("start-modal-type").value;
       const rawStart = document.getElementById("start-modal-time").value;
       const start = normalizeInputTime(rawStart);
-      if (!start) return alert("Inserisci un orario di inizio");
+      if (!isValidTime(start)) return alert("Orario di inizio non valido. Scrivi ad esempio 8 oppure 08:30.");
 
       closeModal("modal-start-shift");
 
@@ -6284,7 +6299,9 @@ function openModal(id) {
           }
           setRefreshButtonState("success");
         } else {
-          appState.activeShift = prevShiftBackup;
+          // Un turno già aperto dalla chat va mostrato al posto di quello appena tentato
+          const realShift = res.activeShift || prevShiftBackup;
+          appState.activeShift = realShift;
           renderActiveShift();
           renderDashboardWeek();
           renderDashboardMonthPreview();
@@ -6292,7 +6309,7 @@ function openModal(id) {
           if (dashCacheKey) {
             const cached = readAppLocalCache(dashCacheKey);
             if (cached && cached.data) {
-              cached.data.activeShift = prevShiftBackup;
+              cached.data.activeShift = realShift;
               writeAppLocalCache(dashCacheKey, cached.data);
             }
           }
@@ -6317,10 +6334,26 @@ function openModal(id) {
       }
     }
 
+    /** Un turno aperto da oltre 16 ore è stato dimenticato */
+    function isForgottenShift(shift) {
+      if (!shift || !shift.dateObj || !shift.start) return false;
+      const startedAt = new Date(shift.dateObj);
+      const [h, m] = normalizeInputTime(shift.start).split(":").map(Number);
+      startedAt.setHours(h, m || 0, 0, 0);
+      return Date.now() - startedAt.getTime() > 16 * 3600000;
+    }
+
     function openEndShiftModal() {
       haptic.medium();
-      const suggs = computeEndTimeSuggestions(null, true);
-      const defaultTime = suggs[1]; // curr (indice 1)
+      // Turno dimenticato aperto: gli orari di adesso sarebbero quelli di un altro giorno
+      const forgotten = isForgottenShift(appState.activeShift);
+      const suggs = forgotten ? computeEndTimeSuggestions(appState.activeShift.start, false) : computeEndTimeSuggestions(null, true);
+      const defaultTime = forgotten ? suggs[0] : suggs[1]; // curr (indice 1)
+      const forgottenEl = document.getElementById("end-modal-forgotten");
+      if (forgottenEl) {
+        forgottenEl.style.display = forgotten ? "block" : "none";
+        if (forgotten) forgottenEl.textContent = `⚠️ Turno del ${new Date(appState.activeShift.dateObj).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })} rimasto aperto. Indica a che ora è finito quel giorno.`;
+      }
       renderTimePillSuggestions("end-modal-suggestions", "end-modal-time", suggs, defaultTime);
       document.getElementById("end-modal-extra").value = "0";
 
@@ -6360,13 +6393,15 @@ function openModal(id) {
       const rawEnd = document.getElementById("end-modal-time").value;
       const end = normalizeInputTime(rawEnd);
       const extra = document.getElementById("end-modal-extra").value || "0";
-      if (!end) return alert("Inserisci un orario di fine");
+      if (!isValidTime(end)) return alert("Orario di fine non valido. Scrivi ad esempio 18 oppure 18:30.");
+      let confirmed = false;
 
       const start = appState.activeShift?.start || "08:00";
       const dur = calculateShiftDuration(start, end);
       if (dur > 16) {
         const okDur = await askConfirmation(`⚠️ ATTENZIONE: Turno di ${dur.toFixed(1)} ore!\n\nStai chiudendo un turno continuativo di oltre 16 ore (dalle ${start} alle ${end}).\n\nVuoi confermare comunque la chiusura?`);
         if (!okDur) return;
+        confirmed = true;
       }
 
       const todayIso = Utilities_formatDateOnly(appState.activeShift?.dateObj ? new Date(appState.activeShift.dateObj) : new Date());
@@ -6374,6 +6409,7 @@ function openModal(id) {
       if (overlap) {
         const okOv = await askConfirmation(`⚠️ ATTENZIONE: Sovrapposizione Oraria!\n\nEsiste già un turno registrato in data ${overlap.date}:\n• ${overlap.type}: dalle ${overlap.start} alle ${overlap.end}\n\nVuoi confermare comunque la registrazione?`);
         if (!okOv) return;
+        confirmed = true;
       }
 
       closeModal("modal-end-shift");
@@ -6392,6 +6428,7 @@ function openModal(id) {
       const shiftDay = shiftBackup?.dateObj ? new Date(shiftBackup.dateObj) : new Date();
       const endPayload = { end: end, extra: extra, jobHint: getSingleJobHint(Utilities_formatDateOnly(shiftDay)) };
       if (shiftBackup?.jobId) endPayload.jobId = shiftBackup.jobId;
+      if (confirmed) endPayload.confirmed = "1";
 
       try {
         const res = await callApiWithJobChoice("miniapp_end_shift", endPayload);
@@ -6583,6 +6620,7 @@ function openModal(id) {
       const manualDateEl = document.getElementById("manual-date");
       const manualTypeEl = document.getElementById("manual-type");
       manualDateEl.value = today;
+      manualDateEl.max = today;
       document.getElementById("manual-is-fixed").checked = false;
       document.getElementById("manual-fixed-pay").value = "";
       toggleManualFixedPay(false);
@@ -6643,18 +6681,23 @@ function openModal(id) {
       const isFixed = document.getElementById("manual-is-fixed").checked;
       const fixedPay = document.getElementById("manual-fixed-pay").value;
 
-      if (!date || !start || !end) return alert("Compila data, orario di inizio e fine");
+      if (!date) return alert("Scegli la data");
+      if (date > Utilities_formatDateOnly(new Date())) return alert("Questa data deve ancora arrivare. Scegli il giorno di un lavoro già fatto.");
+      if (!isValidTime(start) || !isValidTime(end)) return alert("Orario non valido. Scrivi ad esempio 8 oppure 08:30.");
+      let confirmed = false;
 
       const dur = calculateShiftDuration(start, end);
       if (dur > 16) {
         const okDur = await askConfirmation(`⚠️ ATTENZIONE: Turno di ${dur.toFixed(1)} ore!\n\nStai registrando un turno continuativo di oltre 16 ore (dalle ${start} alle ${end}).\n\nVuoi confermare comunque la registrazione?`);
         if (!okDur) return;
+        confirmed = true;
       }
 
       const overlap = checkShiftOverlap(date, start, end, null);
       if (overlap) {
         const okOv = await askConfirmation(`⚠️ ATTENZIONE: Sovrapposizione Oraria!\n\nEsiste già un turno registrato in data ${overlap.date}:\n• ${overlap.type}: dalle ${overlap.start} alle ${overlap.end}\n\nVuoi confermare comunque la registrazione?`);
         if (!okOv) return;
+        confirmed = true;
       }
 
       closeModal("modal-manual-entry");
@@ -6673,6 +6716,7 @@ function openModal(id) {
         if (isFixed) {
           payload.fixedPay = fixedPay || 0;
         }
+        if (confirmed) payload.confirmed = "1";
 
         const res = await callApiWithJobChoice("miniapp_add_manual_entry", payload);
         if (res.success) {
@@ -6714,7 +6758,13 @@ function openModal(id) {
 
     function updateEditWeekendAlert() {
       const alertEl = document.getElementById("edit-modal-weekend-alert");
-      if (alertEl) alertEl.style.display = "none";
+      if (!alertEl) return;
+      const isFixed = document.getElementById("edit-is-fixed").checked;
+      const isVisible = editWeekendBonus > 0 && currentEditType === "CASA" && !isFixed;
+      alertEl.style.display = isVisible ? "block" : "none";
+      if (!isVisible) return;
+      document.getElementById("edit-holiday-badge").textContent = "Maggiorazione weekend/festivi";
+      document.getElementById("edit-holiday-desc").textContent = `+${formatEuroAmount(editWeekendBonus)} già inclusi nel totale, oltre all'extra qui sotto.`;
     }
 
     function setEditType(type) {
@@ -6733,22 +6783,17 @@ function openModal(id) {
       updateEditModalRoundSuggestion();
     }
 
-    // Il compenso fisso comprende già la maggiorazione di weekend e festivi: negli extra restano solo quelli inseriti a mano
-    let editRemovedBonus = 0;
+    // Maggiorazione weekend già compresa nell'extra salvato: nel modulo si vede solo l'extra scritto a mano
+    let editWeekendBonus = 0;
+    function getEntryWeekendBonus(entry) {
+      if (!entry || entry.type === "TRASFERTA" || entry.isFixedRate) return 0;
+      const bonus = getWeekendBonusDetails(new Date(String(entry.date || "").slice(0, 10) + "T12:00:00"), "CASA");
+      return (bonus.isApplicable && bonus.diff > 0 && Number(entry.extra || 0) >= bonus.diff) ? bonus.diff : 0;
+    }
+
     function onEditFixedToggle(checked) {
       toggleEditFixedPay(checked);
-      const input = document.getElementById("edit-extra");
-      const extra = Number(input.value) || 0;
-      if (checked) {
-        const entry = currentEditEntry || {};
-        const bonus = (entry.type !== "TRASFERTA" && !entry.isFixedRate)
-          ? getWeekendBonusDetails(new Date(String(entry.date || "").slice(0, 10) + "T12:00:00"), "CASA") : null;
-        editRemovedBonus = (bonus && bonus.isApplicable && extra >= bonus.diff) ? bonus.diff : 0;
-        if (editRemovedBonus > 0) input.value = String(Math.round((extra - editRemovedBonus) * 100) / 100);
-      } else if (editRemovedBonus > 0) {
-        input.value = String(Math.round((extra + editRemovedBonus) * 100) / 100);
-        editRemovedBonus = 0;
-      }
+      updateEditWeekendAlert();
     }
 
     function toggleEditFixedPay(checked) {
@@ -6843,13 +6888,13 @@ function openModal(id) {
       document.getElementById("edit-row").value = entry.row;
       document.getElementById("edit-sheet-name").value = entry.sheetName || "";
       document.getElementById("edit-modal-date").textContent = entry.date || "";
-      document.getElementById("edit-extra").value = entry.extra || "0";
+      editWeekendBonus = getEntryWeekendBonus(entry);
+      document.getElementById("edit-extra").value = String(Math.round((Number(entry.extra || 0) - editWeekendBonus) * 100) / 100);
 
       const eType = (entry.type === "TRASFERTA") ? "TRASFERTA" : "CASA";
       setEditType(eType);
 
       renderEditJobSelect(entry);
-      editRemovedBonus = 0;
 
       const isFixed = Boolean(entry.isFixedRate);
       document.getElementById("edit-is-fixed").checked = isFixed;
@@ -6975,11 +7020,15 @@ function openModal(id) {
       const extra = document.getElementById("edit-extra").value;
       const isFixed = document.getElementById("edit-is-fixed").checked;
       const fixedPay = document.getElementById("edit-fixed-pay").value;
+      // Le giornate importate possono non avere ancora gli orari
+      if ((start || end) && (!isValidTime(start) || !isValidTime(end))) return alert("Orario non valido. Scrivi ad esempio 8 oppure 08:30.");
+      let confirmed = false;
 
       const dur = calculateShiftDuration(start, end);
       if (dur > 16) {
         const okDur = await askConfirmation(`⚠️ ATTENZIONE: Turno di ${dur.toFixed(1)} ore!\n\nStai modificando un turno continuativo di oltre 16 ore (dalle ${start} alle ${end}).\n\nVuoi confermare comunque la modifica?`);
         if (!okDur) return;
+        confirmed = true;
       }
 
       const dateText = document.getElementById("edit-modal-date")?.textContent || currentEditEntry?.date;
@@ -6987,6 +7036,7 @@ function openModal(id) {
       if (overlap) {
         const okOv = await askConfirmation(`⚠️ ATTENZIONE: Sovrapposizione Oraria!\n\nEsiste già un altro turno registrato in data ${overlap.date}:\n• ${overlap.type}: dalle ${overlap.start} alle ${overlap.end}\n\nVuoi confermare comunque la modifica?`);
         if (!okOv) return;
+        confirmed = true;
       }
 
       closeModal("modal-edit-entry");
@@ -7000,19 +7050,21 @@ function openModal(id) {
           type: type,
           start: start,
           end: end,
-          extra: extra,
+          // La maggiorazione weekend sta nella stessa cella dell'extra: va conservata, salvo con un compenso fisso che la comprende
+          extra: isFixed ? extra : String(Math.round(((Number(extra) || 0) + editWeekendBonus) * 100) / 100),
           isFixedRate: isFixed ? "true" : "false"
         };
+        if (confirmed) payload.confirmed = "1";
         if (isFixed) {
           payload.fixedPay = fixedPay || 0;
-          if (editRemovedBonus > 0) payload.bonusRemoved = "1";
+          if (editWeekendBonus > 0) payload.bonusRemoved = "1";
         } else {
           payload.restoreFormula = "true";
         }
         const chosenJob = document.getElementById("edit-job")?.value || "";
         if (chosenJob && chosenJob !== String(currentEditEntry?.jobId || "").replace("#", "").trim()) payload.jobId = chosenJob;
 
-        const res = await callApi("miniapp_update_entry", payload);
+        const res = await callApiWithJobChoice("miniapp_update_entry", payload);
         if (res.success) {
           forgetEditedMonth();
           applySavedMonth(res, new Date());
@@ -7021,7 +7073,7 @@ function openModal(id) {
           if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
         } else {
           setRefreshButtonState("idle");
-          alert("Errore: " + res.error);
+          if (!res.cancelled) alert("Errore: " + res.error);
         }
       } catch (e) {
         setRefreshButtonState("idle");
@@ -9830,7 +9882,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=78").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=79").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
