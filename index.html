@@ -1871,18 +1871,6 @@
           </div>
         </div>
 
-        <!-- Estensione Browser PC -->
-        <div style="background:rgba(255,255,255,0.03);padding:14px;border-radius:12px;border:1px solid var(--border);">
-          <div style="font-weight:700;font-size:14px;margin-bottom:6px;display:flex;align-items:center;gap:6px;white-space:nowrap;"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>Estensione Browser PC</div>
-          <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">
-            Script per compilare automaticamente il planner da Chrome o Edge su PC.
-          </p>
-          <div class="btn-row" style="margin-bottom:8px;">
-            <button class="btn btn-primary" style="white-space:nowrap;font-size:12.5px;" onclick="installTampermonkeyScript()"><svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Installa 1-Clic</button>
-            <button class="btn btn-outline" style="white-space:nowrap;font-size:12.5px;" onclick="copySyncKey()"><svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>Copia Chiave</button>
-          </div>
-          <button class="btn btn-outline" style="width:100%;font-size:12px;padding:8px;" onclick="downloadUserscriptFile()"><svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Scarica Script .user.js</button>
-        </div>
       </div>
 
       <!-- SUBSECTION 4: DOCUMENTI E FOGLIO DRIVE -->
@@ -2092,7 +2080,6 @@
 
         <div style="display:flex;gap:6px;margin-bottom:14px;">
           <button type="button" id="tab-wiz-vr-cloud" class="btn btn-primary btn-sm" style="flex:1;" onclick="setWizVrTab('cloud')"><svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>Cloud Sync</button>
-          <button type="button" id="tab-wiz-vr-tamper" class="btn btn-outline btn-sm" style="flex:1;" onclick="setWizVrTab('tamper')"><svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>Tampermonkey</button>
           <button type="button" id="tab-wiz-vr-skip" class="btn btn-outline btn-sm" style="flex:1;" onclick="setWizVrTab('skip')">⏩ Salta</button>
         </div>
 
@@ -2112,14 +2099,6 @@
           <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
             <button type="button" class="btn btn-outline btn-sm" onclick="testWizVrLogin()">🔑 Verifica Credenziali</button>
             <span id="wiz-vr-test-res" style="font-size:11px;font-weight:700;"></span>
-          </div>
-        </div>
-
-        <div id="wiz-vr-pane-tamper" style="display:none;">
-          <div style="background:rgba(255, 255, 255, 0.03);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px;">
-            <div style="font-weight:700;font-size:12px;color:var(--text);margin-bottom:4px;">💻 Estensione Browser PC</div>
-            <div style="font-size:11px;color:var(--text-muted);margin-bottom:10px;">Se preferisci usare lo script dal browser del tuo computer, potrai installarlo con 2 clic quando sarai al PC:</div>
-            <a href="https://g.videorent.it/my-planner-list.php" target="_blank" class="btn btn-outline btn-sm" style="display:inline-flex;">🌐 Apri Planner Videorent</a>
           </div>
         </div>
 
@@ -2220,7 +2199,7 @@
     <section id="screen-admin" class="view-screen">
       <div class="card">
         <div class="shift-title" style="margin-bottom:8px;display:flex;align-items:center;gap:6px;"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Gestione Colleghi</div>
-        <p style="font-size:13px;color:var(--text-muted);margin-bottom:14px;">Seleziona un collega per visualizzare il foglio Drive, le tariffe, sospendere/riattivare l'accesso o rigenerare la chiave Sync:</p>
+        <p style="font-size:13px;color:var(--text-muted);margin-bottom:14px;">Seleziona un collega per visualizzare il foglio Drive, le tariffe o sospendere/riattivare l'accesso:</p>
         
         <button class="btn btn-outline" style="width:100%;margin-bottom:16px;border-color:var(--accent);color:var(--accent);display:flex;align-items:center;justify-content:center;gap:8px;font-weight:700;" onclick="startWizardTestMode()">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.31L4.66 17.5A2 2 0 0 0 6.27 20.5h11.46a2 2 0 0 0 1.61-3L14 9.31V2"/></svg>Prova Esperienza Wizard Collega
@@ -2991,7 +2970,7 @@
               <strong>3. 🎈 Regola Weekend & Festivi:</strong> Applica la tariffa Trasferta alle giornate Casa svolte di sabato, domenica o festivi (<em>Sab, Dom e Festivi</em> / <em>Solo Dom e Festivi</em> / <em>Disattivata</em>).
             </div>
             <div style="padding:10px 12px;border-bottom:1px solid rgba(255,255,255,0.06);font-size:12px;">
-              <strong>4. ☁️ Videorent Gestionale:</strong> Scegli tra Videorent Cloud (consigliata, con verifica immediata credenziali), Tampermonkey PC, oppure Salta.
+              <strong>4. ☁️ Videorent Gestionale:</strong> Collega Videorent Cloud (con verifica immediata credenziali) oppure Salta.
             </div>
             <div style="padding:10px 12px;border-bottom:1px solid rgba(255,255,255,0.06);font-size:12px;">
               <strong>5. 📅 Google Calendar:</strong> Collega la tua email Gmail per sincronizzare gli eventi o Salta.
@@ -3057,24 +3036,18 @@
         <!-- CAPITOLO 5 -->
         <section id="man-sec-cap5" style="margin-bottom:24px;">
           <div style="font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;">Capitolo 5</div>
-          <h2 style="font-size:16px;font-weight:800;margin:2px 0 8px 0;color:var(--text);border-bottom:1px solid var(--border);padding-bottom:4px;">5. Compilazione Gestionale: Cloud & PC</h2>
+          <h2 style="font-size:16px;font-weight:800;margin:2px 0 8px 0;color:var(--text);border-bottom:1px solid var(--border);padding-bottom:4px;">5. Compilazione Gestionale</h2>
           <p>
-            Puoi compilare orari e compensi sul portale Videorent (<code>g.videorent.it</code>) in due modalità:
+            Puoi compilare orari e compensi sul portale Videorent (<code>g.videorent.it</code>) direttamente dal telefono:
           </p>
           <div style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.25);border-radius:10px;padding:12px;margin-bottom:10px;">
-            <div style="font-weight:700;color:var(--success);margin-bottom:4px;">☁️ 1. Videorent Cloud (Zero PC)</div>
+            <div style="font-weight:700;color:var(--success);margin-bottom:4px;">☁️ Videorent Cloud</div>
             <p style="font-size:12px;margin:0 0 6px 0;">
               Inserisci le tue credenziali una sola volta. Il bot compila automaticamente gli slot orari e i compensi sul gestionale con 1 tocco direttamente dalla Home o dal bot Telegram.
             </p>
             <div style="font-size:11px;color:var(--text-muted);">
               <strong>Aggiornamento Credenziali:</strong> Se modifichi la password sul portale Videorent, ricevi una notifica con pulsante rapido per inserire la nuova password.
             </div>
-          </div>
-          <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:10px;padding:12px;">
-            <div style="font-weight:700;color:var(--accent);margin-bottom:4px;">💻 2. Estensione Browser PC (Tampermonkey)</div>
-            <p style="font-size:12px;margin:0;">
-              Se usi il computer, puoi installare lo script con 1 clic (dalla sezione Impostazioni). Le card sul portale Videorent mostreranno badge con ore e compensi già calcolati e il tasto per compilare in un attimo.
-            </p>
           </div>
         </section>
 
@@ -5701,7 +5674,7 @@
 
     function setWizVrTab(tab) {
       wizData.vrTab = tab;
-      ["cloud", "tamper", "skip"].forEach(t => {
+      ["cloud", "skip"].forEach(t => {
         const pane = document.getElementById("wiz-vr-pane-" + t);
         const btn = document.getElementById("tab-wiz-vr-" + t);
         if (pane) pane.style.display = (t === tab) ? "block" : "none";
@@ -5809,8 +5782,6 @@
       let vrDesc = "Salta (non configurato)";
       if (vrTab === "cloud") {
         vrDesc = vrUser ? ("Videorent Cloud Sync (" + vrUser + ")") : "Videorent Cloud Sync (Consigliata)";
-      } else if (vrTab === "tamper") {
-        vrDesc = "Estensione Tampermonkey PC";
       }
 
       const calTab = wizData.calTab || "connect";
@@ -7480,32 +7451,6 @@ function openModal(id) {
       }
     }
 
-    // Tampermonkey Script Helpers
-    function installTampermonkeyScript() {
-      if (appState.user?.scriptInstallUrl) {
-        window.open(appState.user.scriptInstallUrl, "_blank");
-      } else {
-        alert("Chiave sync non trovata.");
-      }
-    }
-
-    function copySyncKey() {
-      const key = appState.user?.syncKey;
-      if (!key) return alert("Nessuna chiave sync disponibile");
-      navigator.clipboard.writeText(key).then(() => {
-        showToast("📋 Chiave di sincronizzazione copiata!");
-      }).catch(() => {
-        prompt("Copia la tua chiave di sincronizzazione:", key);
-      });
-    }
-
-    function downloadUserscriptFile() {
-      if (appState.user?.scriptInstallUrl) {
-        const url = appState.user.scriptInstallUrl.replace("action=install_script", "action=get_script");
-        window.open(url, "_blank");
-      }
-    }
-
     function openGoogleSheet() {
       if (appState.user?.sheetUrl) {
         window.open(appState.user.sheetUrl, "_blank");
@@ -7727,7 +7672,6 @@ function openModal(id) {
         const rates = res.rates;
         const weRule = res.weekendRule;
         const sheetUrl = res.sheetUrl;
-        const scriptUrl = res.scriptUrl;
         const calAddUrl = res.calAddUrl;
 
         // Risoluzione difensiva tariffe per evitare qualsiasi "undefined"
@@ -7798,27 +7742,12 @@ function openModal(id) {
               </a>
             ` : '<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;text-align:center;">• Foglio Personale: <em>Non assegnato</em></div>'}
 
-            ${scriptUrl ? `
-              <a href="${scriptUrl}" target="_blank" class="btn btn-primary" style="text-decoration:none;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-bottom:8px;font-size:13px;">
-                ⚡ Installa Script Tampermonkey ↗
-              </a>
-            ` : ''}
-
             ${calAddUrl ? `
               <a href="${calAddUrl}" target="_blank" class="btn btn-outline" style="text-decoration:none;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-bottom:8px;font-size:13px;">
                 📅 Aggiungi a Google Calendar ↗
               </a>
             ` : ''}
 
-            ${u.syncKey ? `
-              <div style="font-size:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);padding:8px 12px;border-radius:8px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;">
-                <div>
-                  <span style="color:var(--text-muted);">Chiave Sync:</span> 
-                  <code style="font-family:monospace;color:var(--text);">${u.syncKey.slice(0, 8)}...${u.syncKey.slice(-8)}</code>
-                </div>
-                <button class="btn btn-outline btn-sm" style="padding:4px 8px;font-size:11px;" onclick="navigator.clipboard.writeText('${u.syncKey}');showToast('📋 Chiave Sync copiata!')">Copia</button>
-              </div>
-            ` : ''}
           </div>
 
           <!-- CARD TARIFFE PERSONALI & WEEKEND -->
@@ -7867,9 +7796,8 @@ function openModal(id) {
               </button>
             ` : ''}
 
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+            <div style="display:grid;gap:8px;margin-bottom:8px;">
               <button class="btn btn-outline" style="font-size:12px;padding:8px;" onclick="adminRestartWizard(${Number(u.id)})">🔄 Riavvia Wizard</button>
-              <button class="btn btn-outline" style="font-size:12px;padding:8px;" onclick="adminRegenKey(${Number(u.id)})">🔑 Rigenera Chiave</button>
             </div>
 
             <button class="btn btn-outline" style="width:100%;font-size:12px;padding:8px;" onclick="adminRenameUser(${Number(u.id)})">✏️ Rinomina Collega</button>
@@ -7895,28 +7823,6 @@ function openModal(id) {
         const res = await callApi("miniapp_admin_action", { subAction: "toggle_weekend", targetUserId: targetUserId });
         if (res.success) {
           showToast("✅ Regola weekend aggiornata!");
-          openAdminUserDetail(targetUserId);
-        } else {
-          alert("Errore: " + (res.error || "Operazione non riuscita"));
-        }
-      } catch (e) {
-        alert("Errore: " + e.message);
-      } finally {
-        hideLoader();
-      }
-    }
-
-    // Rigenera Chiave Sync per il collega
-    async function adminRegenKey(targetUserId) {
-      const name = getAdminUserName(targetUserId);
-      const ok = await askConfirmation(`Vuoi rigenerare la chiave Sync per ${name || targetUserId}?\n\nLa vecchia chiave verrà invalidata e l'estensione Tampermonkey dovrà essere ricaricata con la nuova chiave.`);
-      if (!ok) return;
-
-      showLoader("Generazione nuova chiave...");
-      try {
-        const res = await callApi("miniapp_admin_action", { subAction: "regen_sync_key", targetUserId: targetUserId });
-        if (res.success) {
-          showToast("🔑 Nuova chiave generata con successo!");
           openAdminUserDetail(targetUserId);
         } else {
           alert("Errore: " + (res.error || "Operazione non riuscita"));
@@ -9924,7 +9830,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=77").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=78").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
