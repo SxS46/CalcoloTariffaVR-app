@@ -2474,10 +2474,10 @@
   <div id="modal-choose-job" class="modal-overlay">
     <div class="modal-sheet">
       <div class="modal-header">
-        <div class="modal-title">Per quale lavoro?</div>
+        <div class="modal-title" id="choose-job-title">Per quale lavoro?</div>
         <button class="close-btn" onclick="closeModal('modal-choose-job')">✕</button>
       </div>
-      <p style="font-size:13px;color:var(--text-muted);margin-bottom:12px;">Quel giorno hai più lavori in programma.</p>
+      <p style="font-size:13px;color:var(--text-muted);margin-bottom:12px;" id="choose-job-text">Quel giorno hai più lavori in programma.</p>
       <div id="choose-job-list" style="display:flex;flex-direction:column;gap:8px;"></div>
     </div>
   </div>
@@ -6204,7 +6204,23 @@ function openModal(id) {
     }
 
     function askJobChoice(choices) {
+      const options = choices.map(c => [["#" + c.id, c.start, c.title].filter(Boolean).join(" • "), String(c.id)]);
+      return askChoice("Per quale lavoro?", "Quel giorno hai più lavori in programma.", options.concat([["Nessuno di questi", "NONE"]]));
+    }
+
+    /** Dal foglio non si capisce se l'extra comprende già la maggiorazione weekend: lo dice l'utente */
+    function askBonusChoice(doubt) {
+      const own = Math.round((doubt.extra - doubt.bonus) * 100) / 100;
+      return askChoice("Maggiorazione weekend/festivi",
+        `L'extra è di ${formatEuroAmount(doubt.extra)} e la maggiorazione di ${formatEuroAmount(doubt.bonus)}. È già compresa nell'extra?`,
+        [[`No, aggiungi ${formatEuroAmount(doubt.bonus)}`, "ADD"], [`Sì, l'extra vero è ${formatEuroAmount(own)}`, "KEEP"]]);
+    }
+
+    /** options: coppie [testo, valore]. Chiudendo senza scegliere restituisce null. */
+    function askChoice(title, text, options) {
       settleJobChoice(null);
+      document.getElementById("choose-job-title").textContent = title;
+      document.getElementById("choose-job-text").textContent = text;
       const list = document.getElementById("choose-job-list");
       list.textContent = "";
       const addButton = (label, value) => {
@@ -6219,8 +6235,7 @@ function openModal(id) {
         });
         list.appendChild(btn);
       };
-      choices.forEach(c => addButton(["#" + c.id, c.start, c.title].filter(Boolean).join(" • "), String(c.id)));
-      addButton("Nessuno di questi", "NONE");
+      options.forEach(([label, value]) => addButton(label, value));
       return new Promise(resolve => {
         _jobChoiceResolve = resolve;
         openModal("modal-choose-job");
@@ -6229,12 +6244,18 @@ function openModal(id) {
 
     // Salva una giornata: se quel giorno ci sono più lavori chiede quale. Chiudendo la scelta non salva nulla.
     async function callApiWithJobChoice(action, payload) {
-      const params = Object.assign({ canChooseJob: "1", canConfirm: "1" }, payload);
+      const params = Object.assign({ canChooseJob: "1", canConfirm: "1", canChooseBonus: "1" }, payload);
       let res = await callApi(action, params);
       // Orari dubbi: il controllo vede tutti i mesi, non solo quello sullo schermo
       if (res && res.needsConfirm) {
         if (!await askConfirmation(res.error)) return { success: false, cancelled: true };
         params.confirmed = "1";
+        res = await callApi(action, params);
+      }
+      if (res && res.bonusDoubt) {
+        const choice = await askBonusChoice(res.bonusDoubt);
+        if (choice === null) return { success: false, cancelled: true };
+        params.bonusChoice = choice;
         res = await callApi(action, params);
       }
       if (!res || !Array.isArray(res.jobChoices)) return res;
@@ -9882,7 +9903,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=79").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=80").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
