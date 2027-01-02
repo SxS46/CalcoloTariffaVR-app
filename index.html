@@ -1443,6 +1443,13 @@
           </div>
         </div>
 
+        <!-- Prossimo lavoro: aspetto diverso dal lavoro di oggi, per non confonderli -->
+        <div id="next-event-quick" style="display:none;margin-top:10px;margin-bottom:10px;border:1px dashed var(--border);border-radius:12px;padding:9px 12px;cursor:pointer;">
+          <div id="next-event-quick-today" style="font-size:12px;font-weight:600;color:var(--text-muted);"></div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">Prossimo: <strong id="next-event-quick-day" style="color:var(--text);"></strong></div>
+          <div id="next-event-quick-title" style="font-size:12px;color:var(--text-muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
+        </div>
+
         <!-- Buttons when shift is closed (Sempre ultimi in fondo) -->
         <div id="shift-closed-actions" class="btn-row">
           <button id="btn-start-casa" class="btn btn-primary" onclick="openStartShiftModal('CASA')"><svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>Inizia Casa</button>
@@ -4868,6 +4875,9 @@
 
       const dayNamesShort = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
       const todayIso = Utilities_formatDateOnly(now);
+      ensureVrEventsLoaded();
+      // Gestionale collegato ma elenco lavori non ancora arrivato: non si può dire che è riposo
+      const isJobListMissing = Boolean(appState.user?.vrConnected || appState.user?.vrUsername) && !vrEventsState.loaded;
 
       let weekDaysWorked = 0;
       let weekTotalHours = 0;
@@ -4885,9 +4895,16 @@
         const dayEntries = (monthEntries || []).filter(e => e.date === iso);
         if (dayEntries.length > 0) weekDaysWorked++;
 
-        // Una riga per ogni turno: nello stesso giorno possono essercene più di uno
-        (dayEntries.length > 0 ? dayEntries : [null]).forEach(entry => {
         const isLiveToday = (isToday && appState.activeShift && appState.activeShift.start);
+        // Lavori in programma non ancora registrati, tranne quello del turno in corso. Un giorno passato senza risposta non conta come lavoro.
+        const liveJobId = isLiveToday ? String(appState.activeShift.jobId || "").replace("#", "").trim() : "";
+        const planned = (!monthEntries || (isLiveToday && !liveJobId)) ? [] : getPlannedJobs(iso, dayEntries)
+          .filter(j => j.id !== liveJobId && !(j.isPending && iso < todayIso));
+
+        // Una riga per ogni turno: nello stesso giorno possono essercene più di uno
+        const rows = (dayEntries.length > 0 || (planned.length > 0 && !isLiveToday)) ? [...dayEntries] : [null];
+        planned.forEach(j => rows.push({ plannedJob: j }));
+        rows.forEach(entry => {
 
         const rowDiv = document.createElement("div");
         rowDiv.style.display = "flex";
@@ -4899,13 +4916,28 @@
         rowDiv.style.background = isToday ? "rgba(2,132,199,0.09)" : (isWeekend ? "rgba(255,255,255,0.015)" : "rgba(255,255,255,0.025)");
 
         let dayBadgeHtml = `
-          <div style="display:flex;align-items:center;gap:8px;">
-            <div style="width:42px;font-size:11.5px;font-weight:700;color:${isToday ? 'var(--accent)' : (isWeekend ? '#38bdf8' : 'var(--text)')};">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <div style="width:42px;flex-shrink:0;font-size:11.5px;font-weight:700;color:${isToday ? 'var(--accent)' : (isWeekend ? '#38bdf8' : 'var(--text)')};">
               ${dayNamesShort[idx]} <span style="font-size:10px;font-weight:500;color:var(--text-muted);">${dFmt(dayDate)}</span>
             </div>
         `;
 
-        if (entry) {
+        if (entry && entry.plannedJob) {
+          const job = entry.plannedJob;
+          const label = job.isPending ? "Da confermare" : (iso < todayIso ? "Da registrare" : "In programma");
+          // In evidenza solo ciò che aspetta qualcosa dall'utente
+          const isNeutral = label === "In programma";
+          dayBadgeHtml += `
+            <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+              <span style="font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;flex-shrink:0;${isNeutral ? "color:var(--text-muted);border:1px dashed var(--text-muted);" : "background:rgba(245,158,11,0.12);color:var(--warning);border:1px dashed rgba(245,158,11,0.45);"}">${label}</span>
+              <span style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(job.title)}</span>
+            </div>
+          </div>
+          <div style="font-size:13px;color:var(--text-muted);flex-shrink:0;padding-left:8px;">›</div>
+          `;
+          rowDiv.style.cursor = "pointer";
+          rowDiv.onclick = () => openEventDetail(job.id, job.start);
+        } else if (entry) {
           const hVal = getSafeEntryHours(entry);
           weekTotalHours += hVal;
           const pVal = Number(entry.total || entry.dayPay || 0);
@@ -4947,7 +4979,7 @@
           `;
         } else {
           dayBadgeHtml += `
-            <div style="font-size:11.5px;color:var(--text-muted);font-style:italic;">— Riposo</div>
+            <div style="font-size:11.5px;color:var(--text-muted);font-style:italic;">${isJobListMissing ? "Nessuna giornata" : "— Riposo"}</div>
           </div>
           <div style="font-size:11.5px;color:rgba(255,255,255,0.2);">—</div>
           `;
@@ -6210,7 +6242,7 @@
     function getVrJobsOnDate(iso) {
       const jobs = [];
       [...(vrEventsState.upcoming || []), ...(vrEventsState.past || [])].forEach(ev => {
-        if (!ev || !ev.id || !ev.start) return;
+        if (!ev || !ev.id || !ev.start || ev.status === "rifiutato" || ev.isCancelled === true) return;
         const sDate = parseEventDateSafe(ev.start, false);
         const eDate = (ev.end && parseEventDateSafe(ev.end, true)) || sDate;
         if (!sDate) return;
@@ -6219,9 +6251,42 @@
         const nextIso = Utilities_formatDateOnly(new Date(sDate.getFullYear(), sDate.getMonth(), sDate.getDate() + 1));
         if (eIso === nextIso && eDate - sDate <= 18 * 3600000) eIso = sIso;
         const id = String(ev.id).replace("#", "").trim();
-        if (iso >= sIso && iso <= eIso && !jobs.some(j => j.id === id)) jobs.push({ id: id, title: getEventCleanTitle(ev) });
+        if (iso >= sIso && iso <= eIso && !jobs.some(j => j.id === id)) jobs.push({
+          id: id, title: getEventCleanTitle(ev), start: ev.start,
+          isPending: ev.presenza_confirmed === 0 || ev.isTechnicianConfirmed === false
+        });
       });
       return jobs;
+    }
+
+    // Lavori di quel giorno non ancora registrati. Con una giornata senza numero di lavoro non si può sapere quale sia.
+    function getPlannedJobs(iso, dayEntries) {
+      const recorded = dayEntries.map(e => String(e.jobId || "").replace("#", "").trim());
+      if (recorded.includes("")) return [];
+      return getVrJobsOnDate(iso).filter(j => !recorded.includes(j.id));
+    }
+
+    // Primo lavoro confermato dal giorno dopo, con la data in cui cade
+    function getNextVrJob(todayIso) {
+      const p = todayIso.split("-").map(Number);
+      const last = (vrEventsState.upcoming || []).reduce((max, ev) => {
+        const s = ev && ev.start ? parseEventDateSafe(ev.start, false) : null;
+        return s ? Math.max(max, s.getTime()) : max;
+      }, 0);
+      for (let i = 1; i <= 400; i++) {
+        const d = new Date(p[0], p[1] - 1, p[2] + i);
+        const iso = Utilities_formatDateOnly(d);
+        const job = getVrJobsOnDate(iso).find(j => !j.isPending);
+        if (job) return Object.assign({ iso: iso }, job);
+        if (d.getTime() > last) return null;
+      }
+      return null;
+    }
+
+    // La data c'è sempre: "domani" da solo, letto il giorno dopo, sarebbe sbagliato
+    function describeNextJob(iso, todayIso) {
+      const days = Math.round((new Date(iso + "T12:00:00") - new Date(todayIso + "T12:00:00")) / 86400000);
+      return `${formatEntryDay(iso)} (${days === 1 ? "domani" : `tra ${days} giorni`})`;
     }
 
     function getSingleJobHint(iso) {
@@ -8244,6 +8309,7 @@
         stats: vrEventsState.stats
       });
       updateTodayEventQuickButton();
+      renderDashboardWeek();
       updateHeaderUserStats();
       updateEventsNavBadge();
       return true;
@@ -8257,6 +8323,7 @@
       vrEventsState.loaded = false;
       try { getEventsStorage()?.removeItem(getEventsCacheKey("events")); } catch (e) {}
       updateTodayEventQuickButton();
+      renderDashboardWeek();
       updateEventsNavBadge();
     }
 
@@ -8442,6 +8509,21 @@
       }
     }
 
+    // Prossimo lavoro nella Home, solo quando oggi non c'è nulla e nessun turno è aperto
+    function updateNextEventQuick(todayEvent) {
+      const box = document.getElementById("next-event-quick");
+      if (!box) return;
+      const todayIso = Utilities_formatDateOnly(new Date());
+      const job = (vrEventsState.loaded && !todayEvent && !appState.activeShift) ? getNextVrJob(todayIso) : null;
+      box.style.display = job ? "block" : "none";
+      if (!job) return;
+      const isTodayDone = (appState.entries || []).some(en => en && String(en.date || "").slice(0, 10) === todayIso);
+      document.getElementById("next-event-quick-today").textContent = isTodayDone ? "Oggi: giornata già registrata" : "Oggi nessun lavoro";
+      document.getElementById("next-event-quick-day").textContent = describeNextJob(job.iso, todayIso);
+      document.getElementById("next-event-quick-title").textContent = job.title;
+      box.onclick = () => openEventDetail(job.id, job.start);
+    }
+
     function updateTodayEventQuickButton() {
       const container = document.getElementById("today-event-quick-btn");
       const idEl = document.getElementById("today-event-quick-id");
@@ -8453,6 +8535,7 @@
       updateHeaderUserStats();
 
       const ev = getTodayVrEvent();
+      updateNextEventQuick(ev);
       if (ev && ev.id) {
         container.style.display = "block";
         const cleanId = String(ev.id).replace("#", "").trim();
@@ -8637,6 +8720,7 @@
         vrEventsState.stats = res.stats || vrEventsState.stats || null;
         vrEventsState.loaded = true;
         updateTodayEventQuickButton();
+        renderDashboardWeek();
         updateHeaderUserStats();
 
         // Se i dati non sono cambiati rispetto a quelli a video, NON ri-renderizzare la lista
@@ -9777,6 +9861,8 @@
             past: vrEventsState.past
           });
           renderEventsList();
+          updateTodayEventQuickButton();
+          renderDashboardWeek();
           return true;
         } else {
           alert("Errore conferma presenza: " + (res?.error || "Operazione non riuscita"));
@@ -9850,6 +9936,8 @@
             past: vrEventsState.past
           });
           renderEventsList();
+          updateTodayEventQuickButton();
+          renderDashboardWeek();
           closeModal("modal-event-detail");
         } else {
           alert("Errore rifiuto: " + (res?.error || "Operazione non riuscita"));
@@ -9885,6 +9973,8 @@
             past: vrEventsState.past
           });
           renderEventsList();
+          updateTodayEventQuickButton();
+          renderDashboardWeek();
           openEventDetail(ev.id);
           if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
         } else {
@@ -9945,7 +10035,7 @@
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=81").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=82").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>

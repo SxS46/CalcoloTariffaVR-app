@@ -1,5 +1,5 @@
 // Service Worker per Calcolo Tariffa VR - PWA Offline Support
-const CACHE_NAME = 'vr-app-shell-v81';
+const CACHE_NAME = 'vr-app-shell-v82';
 const ASSETS_TO_CACHE = [
   './',
   './index.html'
