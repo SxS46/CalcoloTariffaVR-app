@@ -572,6 +572,11 @@
       gap: 6px;
       transition: all 0.15s ease;
     }
+    .segmented-btn .btn-svg:not([width]) {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+    }
     .segmented-btn.active.casa {
       background: rgba(14, 165, 233, 0.25);
       color: var(--accent);
@@ -3458,6 +3463,10 @@
               clearUserMonthLocalCache(tgUser.id);
             }
             return json;
+          } catch (e) {
+            // Rete assente o risposta incompleta: il motivo tecnico non aiuta chi usa l'app
+            console.warn("Salvataggio non riuscito:", e);
+            throw new Error(LOAD_ERROR_TEXT);
           } finally {
           lockedModalBtns.forEach(b => { b.disabled = false; });
           if (!isReadAction) {
@@ -3497,6 +3506,9 @@
         try {
           // Gli eventi passano dal gestionale e richiedono più tempo
           return await fetchJsonWithTimeout(url, action.includes("_vr_") ? 60000 : 30000);
+        } catch (e) {
+          console.warn("Lettura non riuscita:", e);
+          throw new Error(LOAD_ERROR_TEXT);
         } finally {
           _inflightApiRequests.delete(url);
         }
@@ -4617,7 +4629,7 @@
         });
       }
       const otPayRounded = Math.round((Number(otPay) || 0) * 100) / 100;
-      const otPayText = Number.isInteger(otPayRounded) ? `${otPayRounded} €` : `${otPayRounded.toFixed(2).replace(".", ",")} €`;
+      const otPayText = formatEuroAmount(otPayRounded);
       const otHoursText = `(${formatCompactHours(otHours)})`;
       const otPayEl = document.getElementById("stat-overtime-pay");
       const otHoursEl = document.getElementById("stat-overtime-hours");
@@ -4701,7 +4713,7 @@
                   ${isCasa ? '🏠' : '🚗'}
                 </div>
                 <div>
-                  <div class="entry-date">${e.date}</div>
+                  <div class="entry-date">${formatEntryDay(e.date)}</div>
                   <div class="entry-hours">${e.start} - ${e.end}</div>
                 </div>
               </div>
@@ -4979,7 +4991,7 @@
         row.innerHTML = `
           <div style="display:flex;align-items:center;gap:8px;">
             <span style="display:inline-flex;align-items:center;color:${isCasa ? 'var(--primary)' : 'var(--success)'};">${isCasa ? '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>' : '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>'}</span>
-            <span style="font-size:12px;font-weight:600;color:var(--text);">${e.date}</span>
+            <span style="font-size:12px;font-weight:600;color:var(--text);">${formatEntryDay(e.date)}</span>
             <span style="font-size:11px;color:var(--text-muted);">${e.start}-${e.end}</span>
           </div>
           <div style="font-size:12px;font-weight:700;color:var(--accent);">
@@ -5008,8 +5020,18 @@
     function formatEuroAmount(val) {
       if (val === undefined || val === null || isNaN(val)) return "0 €";
       const num = Math.round(Number(val) * 100) / 100;
-      if (num % 1 === 0) return `${num} €`;
-      return `${String(num).replace(".", ",")} €`;
+      // Punto delle migliaia e virgola dei decimali, uguali in ogni schermata
+      const parts = String(num).split(".");
+      parts[0] = parts[0].replace(/\B(?=(\d{3})+$)/g, ".");
+      return `${parts.join(",")} €`;
+    }
+
+    // 2027-01-12 si legge "mar 12/01"
+    function formatEntryDay(iso) {
+      const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (!m) return String(iso || "");
+      const day = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"][new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay()];
+      return `${day} ${m[3]}/${m[2]}`;
     }
 
     function getShiftOvertimeRoundingBonus(startStr, endStr, type) {
@@ -5918,9 +5940,22 @@
       window.open("./Manuale_Utente_Videorent.pdf", "_blank");
     }
 
-function openModal(id) {
+// Aperture di ogni modulo: serve a non riaprirne uno già usato per altro
+    const _modalOpenCount = {};
+
+    // Chiude il modulo durante il salvataggio. La funzione restituita lo riapre com'era, se il salvataggio non riesce.
+    function suspendForm(id) {
+      closeModal(id);
+      const opened = _modalOpenCount[id];
+      return () => {
+        if (_modalOpenCount[id] === opened && !document.querySelector(".modal-overlay.open")) openModal(id);
+      };
+    }
+
+    function openModal(id) {
       const el = document.getElementById(id);
       if (!el) return;
+      _modalOpenCount[id] = (_modalOpenCount[id] || 0) + 1;
       el.classList.add("open");
       document.body.classList.add("modal-open");
       document.body.style.overflow = "hidden";
@@ -6274,7 +6309,7 @@ function openModal(id) {
       const start = normalizeInputTime(rawStart);
       if (!isValidTime(start)) return alert("Orario di inizio non valido. Scrivi ad esempio 8 oppure 08:30.");
 
-      closeModal("modal-start-shift");
+      const reopenForm = suspendForm("modal-start-shift");
 
       // Lavoro di oggi, solo se è uno solo
       const todayJobId = getSingleJobHint(Utilities_formatDateOnly(new Date()));
@@ -6335,6 +6370,7 @@ function openModal(id) {
             }
           }
           setRefreshButtonState("idle");
+          if (!res.activeShift) reopenForm();
           if (!res.cancelled) alert("Errore: " + res.error);
         }
       } catch (e) {
@@ -6351,6 +6387,7 @@ function openModal(id) {
           }
         }
         setRefreshButtonState("idle");
+        reopenForm();
         alert("Errore: " + e.message);
       }
     }
@@ -6428,12 +6465,12 @@ function openModal(id) {
       const todayIso = Utilities_formatDateOnly(appState.activeShift?.dateObj ? new Date(appState.activeShift.dateObj) : new Date());
       const overlap = checkShiftOverlap(todayIso, start, end, null);
       if (overlap) {
-        const okOv = await askConfirmation(`⚠️ ATTENZIONE: Sovrapposizione Oraria!\n\nEsiste già un turno registrato in data ${overlap.date}:\n• ${overlap.type}: dalle ${overlap.start} alle ${overlap.end}\n\nVuoi confermare comunque la registrazione?`);
+        const okOv = await askConfirmation(`⚠️ ATTENZIONE: Sovrapposizione Oraria!\n\nEsiste già un turno registrato in data ${formatEntryDay(overlap.date)}:\n• ${overlap.type}: dalle ${overlap.start} alle ${overlap.end}\n\nVuoi confermare comunque la registrazione?`);
         if (!okOv) return;
         confirmed = true;
       }
 
-      closeModal("modal-end-shift");
+      const reopenForm = suspendForm("modal-end-shift");
       setRefreshButtonState("spinning");
       showToast("⏳ Chiusura turno in corso...");
 
@@ -6546,6 +6583,7 @@ function openModal(id) {
           renderDashboardMonthPreview();
           updateTodayEventQuickButton();
           setRefreshButtonState("idle");
+          reopenForm();
           if (!res.cancelled) alert("Impossibile salvare il turno: " + (res.error || res.message || "Riprova tra poco"));
         }
       } catch (e) {
@@ -6555,6 +6593,7 @@ function openModal(id) {
         renderDashboardMonthPreview();
         updateTodayEventQuickButton();
         setRefreshButtonState("idle");
+        reopenForm();
         alert("Errore: " + e.message);
       }
     }
@@ -6716,12 +6755,12 @@ function openModal(id) {
 
       const overlap = checkShiftOverlap(date, start, end, null);
       if (overlap) {
-        const okOv = await askConfirmation(`⚠️ ATTENZIONE: Sovrapposizione Oraria!\n\nEsiste già un turno registrato in data ${overlap.date}:\n• ${overlap.type}: dalle ${overlap.start} alle ${overlap.end}\n\nVuoi confermare comunque la registrazione?`);
+        const okOv = await askConfirmation(`⚠️ ATTENZIONE: Sovrapposizione Oraria!\n\nEsiste già un turno registrato in data ${formatEntryDay(overlap.date)}:\n• ${overlap.type}: dalle ${overlap.start} alle ${overlap.end}\n\nVuoi confermare comunque la registrazione?`);
         if (!okOv) return;
         confirmed = true;
       }
 
-      closeModal("modal-manual-entry");
+      const reopenForm = suspendForm("modal-manual-entry");
       setRefreshButtonState("spinning");
       showToast("⏳ Salvataggio giornata...");
 
@@ -6746,10 +6785,12 @@ function openModal(id) {
           showToast("💾 Giornata aggiunta con successo!");
         } else {
           setRefreshButtonState("idle");
+          reopenForm();
           if (!res.cancelled) alert("Errore: " + res.error);
         }
       } catch (e) {
         setRefreshButtonState("idle");
+        reopenForm();
         alert("Errore: " + e.message);
       }
     }
@@ -6876,7 +6917,7 @@ function openModal(id) {
             </div>
             <div style="min-width:0;">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <span style="font-weight:700;font-size:13px;color:var(--text);">${e.date}</span>
+                <span style="font-weight:700;font-size:13px;color:var(--text);">${formatEntryDay(e.date)}</span>
                 ${fixedBadge}
                 ${extraBadge}
               </div>
@@ -6908,7 +6949,7 @@ function openModal(id) {
       currentEditEntry = entry;
       document.getElementById("edit-row").value = entry.row;
       document.getElementById("edit-sheet-name").value = entry.sheetName || "";
-      document.getElementById("edit-modal-date").textContent = entry.date || "";
+      document.getElementById("edit-modal-date").textContent = formatEntryDay(entry.date);
       editWeekendBonus = getEntryWeekendBonus(entry);
       document.getElementById("edit-extra").value = String(Math.round((Number(entry.extra || 0) - editWeekendBonus) * 100) / 100);
 
@@ -7052,15 +7093,14 @@ function openModal(id) {
         confirmed = true;
       }
 
-      const dateText = document.getElementById("edit-modal-date")?.textContent || currentEditEntry?.date;
-      const overlap = checkShiftOverlap(dateText, start, end, Number(row));
+      const overlap = checkShiftOverlap(currentEditEntry?.date, start, end, Number(row));
       if (overlap) {
-        const okOv = await askConfirmation(`⚠️ ATTENZIONE: Sovrapposizione Oraria!\n\nEsiste già un altro turno registrato in data ${overlap.date}:\n• ${overlap.type}: dalle ${overlap.start} alle ${overlap.end}\n\nVuoi confermare comunque la modifica?`);
+        const okOv = await askConfirmation(`⚠️ ATTENZIONE: Sovrapposizione Oraria!\n\nEsiste già un altro turno registrato in data ${formatEntryDay(overlap.date)}:\n• ${overlap.type}: dalle ${overlap.start} alle ${overlap.end}\n\nVuoi confermare comunque la modifica?`);
         if (!okOv) return;
         confirmed = true;
       }
 
-      closeModal("modal-edit-entry");
+      const reopenForm = suspendForm("modal-edit-entry");
       setRefreshButtonState("spinning");
       showToast("⏳ Salvataggio modifiche...");
 
@@ -7094,17 +7134,19 @@ function openModal(id) {
           if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
         } else {
           setRefreshButtonState("idle");
+          reopenForm();
           if (!res.cancelled) alert("Errore: " + res.error);
         }
       } catch (e) {
         setRefreshButtonState("idle");
+        reopenForm();
         alert("Errore: " + e.message);
       }
     }
 
     async function confirmDeleteEntry() {
-      const dateText = document.getElementById("edit-modal-date")?.textContent || "";
-      const ok = await askConfirmation(`⚠️ Sei sicuro di voler eliminare definitivamente questa registrazione ${dateText} dal foglio Google?\n\nQuesta operazione non può essere annullata.`);
+      const dayText = formatEntryDay(currentEditEntry?.date);
+      const ok = await askConfirmation(`⚠️ Sei sicuro di voler eliminare definitivamente la giornata${dayText ? ` di ${dayText}` : ""} dal foglio Google?\n\nQuesta operazione non può essere annullata.`);
       if (!ok) return;
       const row = document.getElementById("edit-row").value;
       const sheetName = document.getElementById("edit-sheet-name").value;
@@ -7368,7 +7410,7 @@ function openModal(id) {
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">
             <div style="font-size:14px;font-weight:800;color:var(--success);">
-              ${Number(j.totalPay || 0).toFixed(2)} €
+              ${formatEuroAmount(j.totalPay || 0)}
             </div>
             <button class="btn btn-outline" style="padding:4px 10px;font-size:11px;flex:0 0 auto;" onclick="confirmCompileSingleVrJob('${j.jobId}')">
               ⚡ Compila #${j.jobId}
@@ -7830,15 +7872,15 @@ function openModal(id) {
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:12px;margin-bottom:10px;">
                 <div style="background:rgba(2,132,199,0.1);padding:8px;border-radius:6px;border:1px solid rgba(2,132,199,0.2);">
                   <div style="font-weight:700;color:var(--primary);margin-bottom:4px;">🏠 CASA (${cHours}h)</div>
-                  <div>Base: <strong>${cBase} €</strong></div>
-                  <div>Extra: <strong>${cExtra} €/h</strong></div>
-                  <div>Mezza: <strong>${cShortH > 0 ? (cShortP + ' € (' + cShortH + 'h)') : 'Non attiva'}</strong></div>
+                  <div>Base: <strong>${formatEuroAmount(cBase)}</strong></div>
+                  <div>Extra: <strong>${formatEuroAmount(cExtra)}/h</strong></div>
+                  <div>Mezza: <strong>${cShortH > 0 ? (formatEuroAmount(cShortP) + ' (' + cShortH + 'h)') : 'Non attiva'}</strong></div>
                 </div>
                 <div style="background:rgba(103,175,35,0.1);padding:8px;border-radius:6px;border:1px solid rgba(103,175,35,0.2);">
                   <div style="font-weight:700;color:var(--success);margin-bottom:4px;">🚗 TRASFERTA (${tHours}h)</div>
-                  <div>Base: <strong>${tBase} €</strong></div>
-                  <div>Extra: <strong>${tExtra} €/h</strong></div>
-                  <div>Mezza: <strong>${tShortH > 0 ? (tShortP + ' € (' + tShortH + 'h)') : 'Non attiva'}</strong></div>
+                  <div>Base: <strong>${formatEuroAmount(tBase)}</strong></div>
+                  <div>Extra: <strong>${formatEuroAmount(tExtra)}/h</strong></div>
+                  <div>Mezza: <strong>${tShortH > 0 ? (formatEuroAmount(tShortP) + ' (' + tShortH + 'h)') : 'Non attiva'}</strong></div>
                 </div>
               </div>
             ` : '<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Tariffe non ancora configurate o foglio non accessibile.</div>'}
@@ -9903,7 +9945,7 @@ function openModal(id) {
     // Registrazione Service Worker per supporto PWA Offline
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=80").catch(e => console.warn("SW registration error:", e));
+        navigator.serviceWorker.register("./sw.js?v=81").catch(e => console.warn("SW registration error:", e));
       });
     }
   </script>
